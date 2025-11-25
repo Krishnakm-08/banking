@@ -1,21 +1,15 @@
+# accounts/urls.py
+
 from django.urls import path
 from . import views
 
 urlpatterns = [
-    # Auth
-    path('signup/', views.signup),
-    path('verify-otp/', views.verify_otp),
-    path('resend-otp/', views.resend_otp),
+    # Branch IFSC lookup
+    path('branch/ifsc/', views.get_ifsc_by_branch, name='get-ifsc-by-branch'),
 
-    path('login/', views.login),
-    path('logout/', views.logout),
-
-    # Password
-    path('forgot-password/', views.forgot_password),
-    path('reset-password/', views.reset_password),
-    path('change-password/', views.change_password),
-
-    # Profile
-    path('me/', views.me),
-    path('profile/', views.profile),   # GET and PUT
+    # Account operations
+    path('create/', views.create_new_account, name='create-account'),
+    path('<int:pk>/update/', views.update_account, name='update-account'),
+    path('<int:pk>/delete/get/', views.account_detail, name='delete-account'),
+    path('search/', views.search_accounts, name='search-accounts'),  
 ]
