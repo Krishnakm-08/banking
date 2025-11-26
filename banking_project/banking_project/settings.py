@@ -48,7 +48,8 @@ INSTALLED_APPS = [
     'authentication.apps.AuthenticationConfig',
     
     'customers',
-    'accounts'
+    'accounts',
+    'payments',
 ]
 
 
