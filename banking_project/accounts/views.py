@@ -2,9 +2,25 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAdminUser
 from rest_framework.response import Response
 from rest_framework import status
-from .models import Branch, Account
-from .serializers import BranchSerializer, AccountCreateSerializer
+from .models import Branch, Account,AccountOpeningApplication
+from .serializers import BranchSerializer, AccountCreateSerializer,DepositRequestSerializer, OTPVerifySerializer,AccountOpenStep1Serializer,AccountOpenOTPSerializer
 import logging
+from rest_framework.views import APIView
+from django.core.cache import cache
+import uuid, random, os
+from django.contrib.auth import get_user_model
+from django.contrib.auth.hashers import make_password
+from rest_framework.parsers import MultiPartParser, FormParser
+from datetime import date
+from django.db import transaction
+from django.core.mail import send_mail
+from django.conf import settings
+from rest_framework.permissions import IsAuthenticated
+from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
+
+NEW_ACCOUNT_CACHE_TTL = 800
+NEW_ACCOUNT_CACHE_PREFIX = "account_open_otp_"
 
 # Set up logging for error tracking
 logger = logging.getLogger(__name__)
@@ -144,4 +160,211 @@ def search_accounts(request):
     serializer = AccountCreateSerializer(accounts, many=True)
     return Response(serializer.data)
     
+class DepositRequestAPIView(APIView):
+    """
+    Handles the initial request for deposit, simulates payment, sends OTP.
+    """
+    permission_classes = [IsAuthenticated]
 
+    def post(self, request, *args, **kwargs):
+        # 1. Validate the input data
+        serializer = DepositRequestSerializer(
+            data=request.data, 
+            context={'request': request}
+        )
+        serializer.is_valid(raise_exception=True)
+        validated_data = serializer.validated_data
+        
+        target_account = validated_data['target_account']
+        deposit_amount = validated_data['amount']
+        
+        # --- 2. Simulate Payment Gateway/Bank Authorization ---
+        # In a real system, a call to a payment gateway (e.g., Stripe, Razorpay) 
+        # would happen here. We simulate success.
+        
+        # --- 3. Generate and Cache OTP ---
+        otp_code = str(random.randint(100000, 999999))
+        session_token = uuid.uuid4()
+        
+        # Store OTP and validated data for 5 minutes (300 seconds)
+        cache_key = f'deposit_session_{session_token}'
+        cache_data = {
+            'otp': otp_code,
+            'target_account_id': target_account.id,
+            'amount': deposit_amount,
+            'user_id': request.user.id
+        }
+        cache.set(cache_key, cache_data, 300) 
+        
+        # --- 4. Send OTP via Email ---
+        try:
+            send_mail(
+                subject='Your Deposit Verification Code',
+                message=f'Your one-time password (OTP) to confirm a deposit of {deposit_amount} is: {otp_code}. It is valid for 5 minutes.',
+                from_email=settings.DEFAULT_FROM_EMAIL,
+                recipient_list=[request.user.email], # Sends OTP to the logged-in user's email
+                fail_silently=False,
+            )
+            logger.info(f"OTP {otp_code} sent to {request.user.email} for deposit.")
+        except Exception as e:
+            logger.error(f"Failed to send OTP email: {e}")
+            # In a production system, you might delete the cache key here
+            return Response({"error": "Failed to send verification email. Please try again."}, 
+                            status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+        # --- 5. Return success and the session token for the next step (OTP verification) ---
+        return Response({
+            "message": "Deposit initiated. An OTP has been sent to your registered email.",
+            "session_token": session_token,
+            "account_email": request.user.email
+        }, status=status.HTTP_202_ACCEPTED)
+
+
+class DepositVerifyAPIView(APIView):
+    """
+    Handles the final OTP verification and completes the deposit.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, *args, **kwargs):
+        serializer = OTPVerifySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        validated_data = serializer.validated_data
+        
+        session_token = validated_data['session_token']
+        submitted_otp = validated_data['otp']
+        cache_key = f'deposit_session_{session_token}'
+        
+        # 1. Check cache validity
+        session_data = cache.get(cache_key)
+        
+        if not session_data or session_data['user_id'] != request.user.id:
+            return Response({"error": "Invalid or expired session token. Please restart the deposit."}, 
+                            status=status.HTTP_400_BAD_REQUEST)
+        
+        # 2. Check OTP
+        if submitted_otp != session_data['otp']:
+            return Response({"error": "Invalid OTP. Please check your email and try again."}, 
+                            status=status.HTTP_400_BAD_REQUEST)
+
+        # OTP is valid, perform the final deposit operation atomically
+        target_account_id = session_data['target_account_id']
+        deposit_amount = session_data['amount']
+        
+        try:
+            with transaction.atomic():
+                target_account = Account.objects.select_for_update().get(id=target_account_id)
+                target_account.current_balance += deposit_amount
+                target_account.save(update_fields=['current_balance'])
+
+                # Optional: Create a Transaction log entry here for the 'Credit' transaction
+                # (You would use your Transaction model from transfer/models.py)
+                
+            # 3. Clean up cache and return success
+            cache.delete(cache_key) 
+            return Response({
+                "message": "Deposit verified and successfully credited to your account!",
+                "status": "Success",
+                "credited_amount": deposit_amount,
+                "new_balance": target_account.current_balance
+            }, status=status.HTTP_200_OK)
+
+        except Account.DoesNotExist:
+            return Response({"error": "Target account not found during final processing."}, 
+                            status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        except Exception as e:
+            logger.error(f"Critical error during deposit finalization: {e}")
+            return Response({"error": "System error during credit operation. Contact support."}, 
+                            status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+class AccountOpenSubmitAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = AccountOpenStep1Serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        if not request.user.check_password(serializer.validated_data['current_password']):
+            return Response({"current_password": ["Incorrect password."]}, status=400)
+
+        # Save uploaded files temporarily and cache paths
+        tmp_folder = "tmp_accounts"
+        cache_payload = serializer.validated_data.copy()
+        file_fields = ['customer_photo', 'aadhaar_front', 'aadhaar_back', 'pan_card', 'address_proof']
+        for field in file_fields:
+            uploaded_file = cache_payload.pop(field, None)
+            if uploaded_file:
+                file_path = default_storage.save(
+                    os.path.join(tmp_folder, uploaded_file.name),
+                    ContentFile(uploaded_file.read())
+                )
+                cache_payload[field] = file_path
+
+        # Generate OTP and session token
+        otp_code = str(random.randint(100000, 999999))
+        session_token = str(uuid.uuid4())
+        cache_payload.update({"user_id": request.user.id, "otp": otp_code})
+        cache_key = NEW_ACCOUNT_CACHE_PREFIX + session_token
+        cache.set(cache_key, cache_payload, NEW_ACCOUNT_CACHE_TTL)
+
+        # Send OTP email
+        send_mail(
+            subject="Account Opening OTP",
+            message=f"Your OTP to verify account opening is: {otp_code}. Valid for 5 minutes.",
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            recipient_list=[request.user.email],
+            fail_silently=False
+        )
+
+        return Response({
+            "message": "OTP sent to your email. Proceed to OTP verification.",
+            "session_token": session_token
+        }, status=202)
+
+
+# ---------------- Step 2: Verify OTP & Create Application ----------------
+class AccountOpenVerifyOTPAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = AccountOpenOTPSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        session_token = str(serializer.validated_data['session_token'])
+        otp = serializer.validated_data['otp']
+        cache_key = NEW_ACCOUNT_CACHE_PREFIX + session_token
+        cached = cache.get(cache_key)
+
+        if not cached or cached.get('user_id') != request.user.id:
+            return Response({"error": "Invalid or expired session token."}, status=400)
+        if otp != cached['otp']:
+            return Response({"otp": ["Invalid OTP."]}, status=400)
+
+        # Prepare file fields
+        file_fields = ['customer_photo', 'aadhaar_front', 'aadhaar_back', 'pan_card', 'address_proof']
+        account_file_data = {}
+        for field in file_fields:
+            file_path = cached.get(field)
+            if file_path and default_storage.exists(file_path):
+                with default_storage.open(file_path, 'rb') as f:
+                    account_file_data[field] = ContentFile(f.read(), name=os.path.basename(file_path))
+                default_storage.delete(file_path)
+
+        # Create Account Opening Application
+        account_application = AccountOpeningApplication.objects.create(
+            user=request.user,
+            full_name=cached['full_name'],
+            email=cached['email'],
+            mobile_number=cached['mobile_number'],
+            address=cached.get('address', ''),
+            account_type=cached['account_type'],
+            initial_deposit=cached['initial_deposit'],
+            **account_file_data
+        )
+
+        cache.delete(cache_key)
+
+        return Response({
+            "message": "Account application submitted successfully.",
+            "application_id": account_application.id
+        }, status=201)

@@ -2,6 +2,7 @@ from django.db import models
 from django.conf import settings
 from django.core.validators import MinValueValidator
 
+
 # Get the custom User model defined in settings.AUTH_USER_MODEL
 # This assumes you have defined a custom user model in your project settings.
 User = settings.AUTH_USER_MODEL 
@@ -113,3 +114,116 @@ class Account(models.Model):
         
         # Call the original save method
         super().save(*args, **kwargs)
+
+class Deposit(models.Model):
+    METHOD_CHOICES = (
+        ('UPI', 'UPI'),
+        ('Debit Card', 'Debit Card'),
+        ('Net Banking', 'Net Banking'),
+    )
+
+    STATUS_CHOICES = (
+        ('Pending', 'Pending'),
+        ('OTP Verified', 'OTP Verified'),
+        ('Completed', 'Completed'),
+        ('Failed', 'Failed'),
+    )
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='deposits'
+    )
+
+    account = models.ForeignKey(
+        Account,
+        on_delete=models.CASCADE,
+        related_name='deposits'
+    )
+
+    method = models.CharField(max_length=20, choices=METHOD_CHOICES)
+    amount = models.DecimalField(max_digits=15, decimal_places=2)
+
+    # UPI (optional)
+    upi_id = models.CharField(max_length=50, blank=True, null=True)
+
+    # Debit Card (optional)
+    card_number = models.CharField(max_length=16, blank=True, null=True)
+    expiry_date = models.CharField(max_length=5, blank=True, null=True)  # MM/YY
+    cvv = models.CharField(max_length=4, blank=True, null=True)
+    cardholder_name = models.CharField(max_length=150, blank=True, null=True)
+
+    # Net banking (optional)
+    bank_name = models.CharField(max_length=150, blank=True, null=True)
+
+    status = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        default='Pending'
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    completed_at = models.DateTimeField(blank=True, null=True)
+
+    # For OTP reference (stored server-side)
+    session_token = models.UUIDField(null=True, blank=True)
+
+    def __str__(self):
+        return f"Deposit {self.amount} to {self.account.account_number} ({self.method})"   
+    
+
+    
+
+
+class AccountOpeningApplication(models.Model):
+
+    ACCOUNT_TYPES = (
+        ('Savings', 'Savings Account'),
+        ('Current', 'Current Account'),
+        ('FixedDeposit', 'Fixed Deposit'),
+    )
+
+    STATUS_CHOICES = (
+        ('Pending', 'Pending Verification'),
+        ('Verified', 'Verified'),
+        ('Rejected', 'Rejected'),
+        ('Completed', 'Completed'),  # after creating real Account
+    )
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="account_applications")
+
+    # personal details
+    full_name = models.CharField(max_length=150)
+    
+    mobile_number = models.CharField(max_length=15)
+    email = models.EmailField()
+    address = models.TextField()
+
+    # account selection
+   
+
+    account_type = models.CharField(max_length=20, choices=ACCOUNT_TYPES)
+    initial_deposit = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+
+    # document uploads
+    customer_photo = models.ImageField(upload_to="account_opening/photos/", null=True, blank=True)
+    aadhaar_front = models.FileField(upload_to="account_opening/aadhaar_front/", null=True, blank=True)
+    aadhaar_back = models.FileField(upload_to="account_opening/aadhaar_back/", null=True, blank=True)
+    pan_card = models.FileField(upload_to="account_opening/pan/", null=True, blank=True)
+    address_proof = models.FileField(upload_to="account_opening/address_proof/", null=True, blank=True)
+
+    # process metadata
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='Pending')
+
+    # OTP fields
+    session_token = models.CharField(max_length=100, null=True, blank=True)
+    otp = models.CharField(max_length=6, null=True, blank=True)
+    otp_created_at = models.DateTimeField(null=True, blank=True)
+
+    applied_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"Application #{self.id} - {self.full_name} ({self.status})"
+
+
+
