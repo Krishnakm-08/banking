@@ -88,11 +88,11 @@ class Account(models.Model):
     email = models.EmailField()
 
 # Document uploads
-    customer_photo = models.ImageField(upload_to='customers/photos/')
-    aadhaar_front = models.FileField(upload_to='customers/documents/')
-    aadhaar_back = models.FileField(upload_to='customers/documents/')
-    pan_card = models.FileField(upload_to='customers/documents/')
-    address_proof = models.FileField(upload_to='customers/documents/')
+    customer_photo = models.ImageField(upload_to='images/customers/photos/')
+    aadhaar_front = models.FileField(upload_to='images/customers/documents/')
+    aadhaar_back = models.FileField(upload_to='images/customers/documents/')
+    pan_card = models.FileField(upload_to='images/customers/documents/')
+    address_proof = models.FileField(upload_to='images/customers/documents/')
 
 
     class Meta:
@@ -206,11 +206,11 @@ class AccountOpeningApplication(models.Model):
     initial_deposit = models.DecimalField(max_digits=12, decimal_places=2, default=0)
 
     # document uploads
-    customer_photo = models.ImageField(upload_to="account_opening/photos/", null=True, blank=True)
-    aadhaar_front = models.FileField(upload_to="account_opening/aadhaar_front/", null=True, blank=True)
-    aadhaar_back = models.FileField(upload_to="account_opening/aadhaar_back/", null=True, blank=True)
-    pan_card = models.FileField(upload_to="account_opening/pan/", null=True, blank=True)
-    address_proof = models.FileField(upload_to="account_opening/address_proof/", null=True, blank=True)
+    customer_photo = models.ImageField(upload_to="images/account_opening/photos/", null=True, blank=True)
+    aadhaar_front = models.FileField(upload_to="images/account_opening/aadhaar_front/", null=True, blank=True)
+    aadhaar_back = models.FileField(upload_to="images/account_opening/aadhaar_back/", null=True, blank=True)
+    pan_card = models.FileField(upload_to="images/account_opening/pan/", null=True, blank=True)
+    address_proof = models.FileField(upload_to="images/account_opening/address_proof/", null=True, blank=True)
 
     # process metadata
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='Pending')

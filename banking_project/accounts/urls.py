@@ -5,7 +5,7 @@ from . import views
 
 urlpatterns = [
     # Branch IFSC lookup
-    path('branch/ifsc/', views.get_ifsc_by_branch, name='get-ifsc-by-branch'),
+    path('branch/ifsc/', views.get_all_ifsc_codes, name='get-ifsc-by-branch'),
 
     # Account operations
     path('admin/create/', views.create_new_account, name='create-account'),

@@ -28,32 +28,19 @@ logger = logging.getLogger(__name__)
 # ----- Branch IFSC Lookup -----
 @api_view(['GET'])
 @permission_classes([IsAdminUser])
-def get_ifsc_by_branch(request):
-    branch_name = request.query_params.get('branch_name', None)
-
-    if not branch_name:
-        return Response(
-            {"detail": "The 'branch_name' query parameter is required for lookup."},
-            status=status.HTTP_400_BAD_REQUEST
-        )
-
+def get_all_ifsc_codes(request):
     try:
-        branch = Branch.objects.get(name__iexact=branch_name)
-        serializer = BranchSerializer(branch)
+        branches = Branch.objects.all()
+        serializer = BranchSerializer(branches, many=True)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
-    except Branch.DoesNotExist:
-        logger.warning(f"Branch lookup failed for name: {branch_name}")
-        return Response(
-            {"detail": f"Branch '{branch_name}' not found. Please check the spelling."},
-            status=status.HTTP_404_NOT_FOUND
-        )
     except Exception as e:
-        logger.error(f"Error during IFSC lookup for branch '{branch_name}': {e}", exc_info=True)
+        logger.error(f"Error fetching IFSC codes: {e}", exc_info=True)
         return Response(
-            {"detail": "An internal server error occurred during lookup."},
+            {"detail": "An internal server error occurred while retrieving IFSC codes."},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
+
 
 
 # ----- Create Account -----

@@ -210,3 +210,28 @@ class CreditCardTransaction(models.Model):
 
     class Meta:
         ordering = ['-created_at']    
+
+class Payment(models.Model):
+    STATUS_CHOICES = (
+        ("pending", "Pending"),
+        ("paid", "Paid"),
+        ("failed", "Failed"),
+    )
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+
+    payment_intent_id = models.CharField(max_length=100)   # Stripe PaymentIntent ID
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+
+    # IMPORTANT (Routing Logic)
+    app_name = models.CharField(max_length=50)             # investment / accounts / transfer / payment
+    object_type = models.CharField(max_length=50)          # mutualfund / fixeddeposit / govbond / deposit / transaction / upi etc.
+    object_id = models.IntegerField()                      # ID from the target table
+
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="pending")
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Payment {self.id} - {self.status}"

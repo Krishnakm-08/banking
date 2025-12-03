@@ -7,8 +7,14 @@ from django.http import Http404
 from django.db.models import Q
 from django.db import transaction
 from .permissions import IsAdminOrSelf
+from django.views.decorators.csrf import csrf_exempt
+from django.http import HttpResponse
+from decimal import Decimal
+from django.utils import timezone
 
-from .models import PaymentTransaction, Biller,RechargePlan, RechargeTransaction,UpiTransaction,CreditCardTransaction,SavedCreditCard
+from .models import (PaymentTransaction, Biller,RechargePlan, 
+                     RechargeTransaction,UpiTransaction,CreditCardTransaction,
+                     SavedCreditCard,Payment)
 from .serializers import (
     DropdownChoicesSerializer, 
     RechargePlanSerializer, 
@@ -26,6 +32,22 @@ from .serializers import (
 from PIL import Image
 from pyzbar.pyzbar import decode
 import uuid
+import stripe
+from django.conf import settings
+from django.http import JsonResponse
+from rest_framework.views import APIView
+
+
+from transfer.models import Transaction
+from accounts.models import Deposit
+from investment.models import FixedDeposit, MutualFundInvestment, GovernmentInvestment
+
+STRIPE_WEBHOOK_SECRET = None
+
+stripe.api_key = settings.STRIPE_SECRET_KEY
+
+# stripe.api_key = settings.STRIPE_SECRET_KEY
+# WEBHOOK_SECRET = "whsec_xxxxxxxxxxxxx" 
 
 class BillerListView(generics.ListAPIView):
     """
@@ -365,4 +387,141 @@ class CreditCardBillInitiateView(generics.CreateAPIView):
             return Response(
                 {"detail": "Credit card bill payment processing failed due to a system error."}, 
                 status=status.HTTP_400_BAD_REQUEST
-            )        
+            )      
+
+
+# @csrf_exempt
+# def stripe_webhook(request):
+#     payload = request.body
+#     sig = request.META.get("HTTP_STRIPE_SIGNATURE")
+
+#     try:
+#         event = stripe.Webhook.construct_event(payload, sig, WEBHOOK_SECRET)
+#     except Exception as e:
+#         return JsonResponse({"error": str(e)}, status=400)
+
+#     if event["type"] == "payment_intent.succeeded":
+#         data = event["data"]["object"]
+#         inv_id = data["metadata"]["investment_id"]
+
+#         GovernmentInvestment.objects.filter(id=inv_id).update(
+#             payment_status="paid",
+#             transaction_id=data["id"]
+#         )
+
+#     return JsonResponse({"status": "ok"})  
+MODEL_MAPPING = {
+    "investment": {
+        "mutualfund": MutualFundInvestment,
+        "fixeddeposit": FixedDeposit,
+        "govbond": GovernmentInvestment,
+    },
+    "accounts": {"deposit": Deposit},
+    "transfer": {"transaction": Transaction},
+    "payment": {
+        "payment": PaymentTransaction,
+        "recharge": RechargeTransaction,
+        "upi": UpiTransaction,
+        "creditcard": CreditCardTransaction,
+    },
+}
+
+class CreateStripePaymentIntentView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        amount = request.data.get("amount")
+        currency = request.data.get("currency", "INR")
+        app_name = request.data.get("app_name")
+        object_type = request.data.get("object_type")
+        object_id = request.data.get("object_id")
+
+        # Validate required fields
+        if not all([amount, app_name, object_type, object_id]):
+            return Response({"error": "Missing required fields"}, status=400)
+
+        # Validate model mapping
+        try:
+            model_class = MODEL_MAPPING[app_name][object_type]
+        except KeyError:
+            return Response({"error": "Invalid app_name or object_type"}, status=400)
+
+        # Fetch object
+        try:
+            obj = model_class.objects.get(id=object_id)
+        except model_class.DoesNotExist:
+            return Response({"error": f"{object_type} with id {object_id} does not exist"}, status=404)
+
+        # Update model payment_status = pending
+        if hasattr(obj, "payment_status"):
+            obj.payment_status = "payment_pending"
+            obj.save(update_fields=["payment_status"])
+
+        # Stripe requires smallest currency unit
+        stripe_amount = int(float(amount) * 100)
+
+        # Create Stripe Payment Intent
+        intent = stripe.PaymentIntent.create(
+            amount=stripe_amount,
+            currency=currency.lower(),
+            metadata={
+                "user_id": request.user.id,
+                "app_name": app_name,
+                "object_type": object_type,
+                "object_id": object_id,
+            },
+            description=f"Payment for {app_name} - {object_type} - #{object_id}"
+        )
+
+        # Save to Payment table
+        payment = Payment.objects.create(
+            user=request.user,
+            payment_intent_id=intent.id,
+            amount=amount,
+            app_name=app_name,
+            object_type=object_type,
+            object_id=object_id,
+            status="pending"
+        )
+
+        return Response({
+            "client_secret": intent.client_secret,
+            "payment_id": payment.id,
+            "message": "Stripe payment initiated"
+        })
+
+
+class UpdateStripePaymentStatusView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        payment_intent_id = request.data.get("payment_intent_id")
+        status = request.data.get("status")  # succeeded / failed
+
+        if not payment_intent_id or not status:
+            return Response({"error": "Missing fields"}, status=400)
+
+        try:
+            payment = Payment.objects.get(payment_intent_id=payment_intent_id)
+        except Payment.DoesNotExist:
+            return Response({"error": "Payment not found"}, status=404)
+
+        # Update Payment table
+        payment.status = "paid" if status == "succeeded" else "failed"
+        payment.save()
+
+        # Update object
+        model_class = MODEL_MAPPING[payment.app_name][payment.object_type]
+        obj = model_class.objects.get(id=payment.object_id)
+
+        if hasattr(obj, "payment_status"):
+            if status == "succeeded":
+                obj.payment_status = "paid"
+            else:
+                obj.payment_status = "failed"
+            obj.save(update_fields=["payment_status"])
+
+        return Response({
+            "message": "Payment status updated",
+            "payment_status": payment.status
+        })

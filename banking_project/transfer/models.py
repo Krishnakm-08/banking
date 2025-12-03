@@ -28,55 +28,20 @@ class Transaction(models.Model):
     Model to log every fund transfer transaction for auditing and reporting.
     """
     # Linked to the user who initiated the transaction
-    user = models.ForeignKey(
-        User, 
-        on_delete=models.CASCADE, 
-        related_name='initiated_transactions',
-        help_text="The user who initiated this fund transfer."
-    )
+    user = models.ForeignKey(User,  on_delete=models.CASCADE,  related_name='initiated_transactions', help_text="The user who initiated this fund transfer.")
     
     # Source (Debit) Account Details
-    source_account = models.ForeignKey(
-        Account, 
-        on_delete=models.PROTECT, # Prevent deletion if transactions exist
-        related_name='debit_transactions',
-        help_text="The account debited in this transaction."
-    )
+    source_account = models.ForeignKey(Account,  on_delete=models.PROTECT,  related_name='debit_transactions', help_text="The account debited in this transaction.")
     
     # Destination (Credit) Account Details (Can be internal or external)
-    payee_account_number = models.CharField(
-        max_length=15, 
-        help_text="The account number of the recipient (payee)."
-    )
-    payee_ifsc_code = models.CharField(
-        max_length=11, 
-        blank=True, 
-        null=True,
-        help_text="The IFSC code of the recipient's bank/branch."
-    )
-    payee_bank_name = models.CharField(
-        max_length=100, 
-        blank=True, 
-        null=True,
-        help_text="The name of the payee's bank (if external)."
-    )
+    payee_account_number = models.CharField(max_length=15, help_text="The account number of the recipient (payee).")
+    payee_ifsc_code = models.CharField(max_length=11, blank=True, null=True,help_text="The IFSC code of the recipient's bank/branch." )
+    payee_bank_name = models.CharField( max_length=100, blank=True, null=True,help_text="The name of the payee's bank (if external)." )
 
     # Transaction Details
-    amount = models.DecimalField(
-        max_digits=15, 
-        decimal_places=2,
-        validators=[MinValueValidator(0.01)]
-    )
-    transaction_type = models.CharField(
-        max_length=10, 
-        choices=TRANSACTION_CHOICES,
-        default='Debit'
-    )
-    status = models.CharField(
-        max_length=10, 
-        choices=STATUS_CHOICES, 
-        default='Success'
-    )
+    amount = models.DecimalField(max_digits=15, decimal_places=2,validators=[MinValueValidator(0.01)])
+    transaction_type = models.CharField(max_length=10, choices=TRANSACTION_CHOICES, default='Debit' )
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='Success' )
     
     # Timestamps and IDs
     timestamp = models.DateTimeField(auto_now_add=True)
@@ -87,12 +52,7 @@ class Transaction(models.Model):
     )
     
     # Optional fields for UPI
-    upi_transaction_id = models.CharField(
-        max_length=50, 
-        blank=True, 
-        null=True,
-        help_text="If applicable, the UPI transaction ID."
-    )
+    upi_transaction_id = models.CharField(max_length=50, blank=True, null=True,help_text="If applicable, the UPI transaction ID." )
 
     class Meta:
         verbose_name_plural = "Transactions"

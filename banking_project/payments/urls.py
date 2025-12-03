@@ -1,6 +1,7 @@
 from django.urls import path
-from .views import( BillPaymentListCreateView, BillerListView , DropdownChoicesView,   RechargePlanListView,    RechargeInitiateView
-                   , UpiInitiateView,SavedCreditCardListCreateView,SavedCreditCardListCreateView,CreditCardBillInitiateView)
+from .views import( BillPaymentListCreateView, BillerListView , DropdownChoicesView,   RechargePlanListView,    RechargeInitiateView,
+                   UpiInitiateView,SavedCreditCardListCreateView,SavedCreditCardListCreateView,CreditCardBillInitiateView,
+                   CreateStripePaymentIntentView,UpdateStripePaymentStatusView)
 urlpatterns = [
     # Endpoint to get the list of billers for the dropdown
     
@@ -27,6 +28,9 @@ urlpatterns = [
     
     # Initiate the credit card bill payment
     path('ccbill/initiate/', CreditCardBillInitiateView.as_view(), name='ccbill-initiate'),
+
+    path("stripe/create-intent/", CreateStripePaymentIntentView.as_view(), name="create-stripe-intent"),
+    path("stripe/update-status/", UpdateStripePaymentStatusView.as_view(), name="update-stripe-status"),
 
     
 ]
