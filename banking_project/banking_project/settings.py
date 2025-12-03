@@ -158,6 +158,13 @@ SIMPLE_JWT = {
 }
 
 EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+import os
 
-STRIPE_PUBLISHABLE_KEY = "REMOVED"
-STRIPE_SECRET_KEY = "REMOVED"
+from dotenv import load_dotenv
+load_dotenv()
+
+STRIPE_PUBLISHABLE_KEY = os.getenv("STRIPE_PUBLISHABLE_KEY")
+STRIPE_SECRET_KEY = os.getenv("STRIPE_SECRET_KEY")
+
+
+
