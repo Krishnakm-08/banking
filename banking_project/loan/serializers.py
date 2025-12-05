@@ -1,8 +1,22 @@
+from decimal import Decimal
 from rest_framework import serializers
 from accounts.models import Branch  
 from django.utils import timezone
 from .models import LoanApplication, LoanProduct
 from rest_framework.exceptions import ValidationError # Import this
+
+
+from .constants import (
+    LOAN_TYPES,
+    GLOBAL_LOAN_MIN, GLOBAL_LOAN_MAX,
+    GLOBAL_INTEREST_MIN, GLOBAL_INTEREST_MAX,
+    GLOBAL_TENURE_MIN, GLOBAL_TENURE_MAX
+)
+from .models import EMICalculation
+
+
+
+
 
 class LoanProductSerializer(serializers.ModelSerializer):
     class Meta:
@@ -142,3 +156,63 @@ class LoanApplicationAdminListSerializer(serializers.ModelSerializer):
             return None
         years = obj.repay_months // 12
         return f"{years} Year"
+    
+
+class CalculateEMISerializer(serializers.Serializer):
+
+    loan_type = serializers.ChoiceField(choices=[lt[0] for lt in LOAN_TYPES])
+    loan_amount = serializers.DecimalField(max_digits=15, decimal_places=2)
+    interest_rate = serializers.DecimalField(max_digits=5, decimal_places=2)
+    tenure_years = serializers.DecimalField(max_digits=5, decimal_places=2)
+    save = serializers.BooleanField(default=False)
+
+    def validate(self, data):
+        amount = data["loan_amount"]
+        rate = data["interest_rate"]
+        tenure = data["tenure_years"]
+
+        # 1️⃣ Validate loan amount (0 - 5 crore)
+        if not (GLOBAL_LOAN_MIN <= amount <= GLOBAL_LOAN_MAX):
+            raise serializers.ValidationError(
+                f"Loan amount must be between {GLOBAL_LOAN_MIN} and {GLOBAL_LOAN_MAX}"
+            )
+
+        # 2️⃣ Validate interest rate (0% - 11%)
+        if not (GLOBAL_INTEREST_MIN <= rate <= GLOBAL_INTEREST_MAX):
+            raise serializers.ValidationError(
+                f"Interest rate must be between {GLOBAL_INTEREST_MIN}% and {GLOBAL_INTEREST_MAX}%"
+            )
+
+        # 3️⃣ Validate tenure (1 - 30 years)
+        if not (GLOBAL_TENURE_MIN <= tenure <= GLOBAL_TENURE_MAX):
+            raise serializers.ValidationError(
+                f"Tenure must be between {GLOBAL_TENURE_MIN} and {GLOBAL_TENURE_MAX} years"
+            )
+
+        return data
+
+    # 4️⃣ EMI Calculation Logic
+    def compute_emi(self, loan_amount, annual_rate_percent, tenure_years):
+        r = Decimal(annual_rate_percent) / Decimal(12 * 100)   # monthly interest rate
+        n = tenure_years * 12                                   # number of months
+
+        if r == 0:
+            emi = loan_amount / n
+        else:
+            emi = loan_amount * (r * (1 + r) ** n) / ((1 + r) ** n - 1)
+
+        total_payable = emi * n
+        total_interest = total_payable - loan_amount
+
+        return {
+            "monthly_emi": round(emi, 2),
+            "total_interest": round(total_interest, 2),
+            "total_payable": round(total_payable, 2),
+            "principal_amount": loan_amount,
+        }
+
+
+class EMICalculationSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = EMICalculation
+        fields = "__all__"

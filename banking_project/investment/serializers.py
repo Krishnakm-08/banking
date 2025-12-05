@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from .models import PrivateStock, GovernmentStock,MutualFundInvestment,DematAccount,FixedDeposit,GovernmentScheme, GovernmentInvestment
+from .models import PrivateStock, GovernmentStock,MutualFundInvestment,DematAccount,FixedDeposit,GovernmentScheme, GovernmentInvestment,BankWallet,WalletTransaction
 from accounts.models import Account,Branch
 from decimal import Decimal
 
@@ -417,3 +417,31 @@ class AdminInvestmentSerializer(serializers.Serializer):
     plan_type = serializers.CharField()
     invested_amount = serializers.DecimalField(max_digits=12, decimal_places=2)
     status = serializers.CharField()
+
+
+
+class WalletWithdrawSerializer(serializers.Serializer):
+    account_id = serializers.IntegerField()
+    amount = serializers.DecimalField(max_digits=12, decimal_places=2)
+    upi_pin = serializers.CharField()
+
+    def validate(self, data):
+        user = self.context['request'].user
+
+        # Check wallet
+        try:
+            wallet = BankWallet.objects.get(user=user)
+        except BankWallet.DoesNotExist:
+            raise serializers.ValidationError("Wallet not found")
+
+        # Check account
+        try:
+            account = Account.objects.get(id=data['account_id'], user=user)
+        except Account.DoesNotExist:
+            raise serializers.ValidationError("Account not found")
+
+        # Balance check
+        if wallet.balance < data['amount']:
+            raise serializers.ValidationError("Insufficient wallet balance")
+
+        return data

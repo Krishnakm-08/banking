@@ -11,7 +11,7 @@ from .views import (
         GovernmentSchemeListView, GovernmentSchemeDetailView,
 GovernmentInvestmentProfileCreateView, GovernmentInvestmentDetailView,
     GovernmentContributionCreateView,GovernmentPaymentSummaryView,VerifyGovUPIView,AllInvestmentsView,EditInvestmentView,AdminInvestmentListView,
-    FDSendOTPView,FDVerifyOTPView
+    FDSendOTPView,FDVerifyOTPView,WalletToAccountWithdrawView
 )
 
 from .views import SendOTPView1,VerifyOTPView1
@@ -66,6 +66,8 @@ urlpatterns = [
 
 
     path("admin/investments/", AdminInvestmentListView.as_view(), name="admin-investments"),
+
+    path("wallet/withdraw/", WalletToAccountWithdrawView.as_view()),
 
 
 

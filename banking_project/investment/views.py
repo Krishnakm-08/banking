@@ -1,7 +1,7 @@
 from rest_framework import generics,status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
-from .models import PrivateStock, GovernmentStock,MutualFundInvestment,DematAccount,FixedDeposit,GovernmentScheme, GovernmentInvestment
+from .models import PrivateStock, GovernmentStock,MutualFundInvestment,DematAccount,FixedDeposit,GovernmentScheme, GovernmentInvestment,WalletTransaction,BankWallet
 from .serializers import( PrivateStockSerializer, GovernmentStockSerializer,
 MutualFundCreateSerializer,MutualFundSummarySerializer,    SendMobileOTPSerializer,
     VerifyMobileOTPSerializer,DematPersonalDetailsSerializer,
@@ -10,7 +10,7 @@ MutualFundCreateSerializer,MutualFundSummarySerializer,    SendMobileOTPSerializ
     GovernmentInvestmentProfileSerializer, GovernmentInvestmentSummarySerializer,
         GovernmentContributionCreateSerializer,
     VerifyUPIPaymentSerializer,SendFDOTPSerializer,VerifyFDOTPSerializer,
-    PaymentSummarySerializer,MutualFundEditSerializer,GovernmentInvestmentEditSerializer,FixedDepositEditSerializer,AdminInvestmentSerializer)
+    PaymentSummarySerializer,MutualFundEditSerializer,GovernmentInvestmentEditSerializer,FixedDepositEditSerializer,AdminInvestmentSerializer,WalletWithdrawSerializer)
 from authentication.permissions import IsAdmin ,IsUserRole
 from .utils import calculate_mutual_fund_maturity,lookup_interest_rate,calc_maturity_for_scheme,generate_transaction_id,calculate_fd_maturity
 from accounts.models import Account  
@@ -830,4 +830,53 @@ class AdminInvestmentListView(APIView):
             "status": True,
             "count": len(final_list),
             "investments": serializer.data
+        })
+    
+
+
+class WalletToAccountWithdrawView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = WalletWithdrawSerializer(data=request.data, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+
+        amount = serializer.validated_data['amount']
+        account_id = serializer.validated_data['account_id']
+        upi_pin = serializer.validated_data['upi_pin']
+
+        user = request.user
+
+        wallet = BankWallet.objects.get(user=user)
+        account = Account.objects.get(id=account_id, user=user)
+
+        # Check UPI PIN
+        if user.upi_pin != upi_pin:
+            return Response({"status": False, "message": "Invalid UPI PIN"}, status=400)
+
+        # Deduct from wallet
+        wallet.balance -= Decimal(amount)
+        wallet.save()
+
+        # Add to bank account
+        account.balance += Decimal(amount)
+        account.save()
+
+        # Create transaction log
+        txn = WalletTransaction.objects.create(
+            user=user,
+            wallet=wallet,
+            account=account,
+            amount=amount,
+            upi_pin=upi_pin,
+            transaction_type="wallet_to_account"
+        )
+
+        return Response({
+            "status": True,
+            "message": "Amount transferred from Wallet to Bank Account",
+            "transaction_id": str(txn.id),
+            "amount": str(amount),
+            "wallet_balance_after": str(wallet.balance),
+            "account_balance_after": str(account.balance)
         })

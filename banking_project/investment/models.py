@@ -429,3 +429,33 @@ class GovernmentInvestment(models.Model):
 
     def __str__(self):
         return f"{self.scheme.key} inv #{self.id} - user:{self.user.email}"
+
+
+
+class BankWallet(models.Model):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    balance = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+
+    def __str__(self):
+        return f"{self.user.username} Wallet - {self.balance}"
+
+
+class WalletTransaction(models.Model):
+    TRANSACTION_TYPES = (
+        ('wallet_to_account', 'Wallet → Account Transfer'),
+    )
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    wallet = models.ForeignKey(BankWallet, on_delete=models.CASCADE)
+    account = models.ForeignKey(Account, on_delete=models.CASCADE)
+
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    transaction_type = models.CharField(max_length=20, choices=TRANSACTION_TYPES)
+    upi_pin = models.CharField(max_length=10)
+
+    status = models.CharField(max_length=20, default="success")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.id} - {self.transaction_type}"

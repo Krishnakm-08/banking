@@ -3,7 +3,11 @@ from django.db import models
 from accounts.models import Branch
 from django.conf import settings
 from django.utils import timezone
+from django.conf import settings
+from .constants import LOAN_TYPES
 
+
+User = settings.AUTH_USER_MODEL
 
 class LoanProduct(models.Model):
     loan_name = models.CharField(max_length=255)
@@ -112,3 +116,23 @@ class LoanApplication(models.Model):
 
     def __str__(self):
         return f"{self.user.email} - {self.loan_product.loan_name} ({self.status})"
+    
+
+    
+class EMICalculation(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    loan_type = models.CharField(max_length=20, choices=LOAN_TYPES)
+
+    loan_amount = models.DecimalField(max_digits=15, decimal_places=2)
+    interest_rate = models.DecimalField(max_digits=5, decimal_places=2)
+    tenure_years = models.DecimalField(max_digits=5, decimal_places=2)
+
+    monthly_emi = models.DecimalField(max_digits=12, decimal_places=2)
+    total_interest = models.DecimalField(max_digits=12, decimal_places=2)
+    total_payable = models.DecimalField(max_digits=12, decimal_places=2)
+    principal_amount = models.DecimalField(max_digits=12, decimal_places=2)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.user} - {self.loan_type}"
