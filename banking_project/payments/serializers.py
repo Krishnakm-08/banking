@@ -11,39 +11,33 @@ class BillerSerializer(serializers.ModelSerializer):
         model = Biller
         fields = ['id', 'name', 'category']
 
+# payments/serializers.py
+
 class PaymentTransactionSerializer(serializers.ModelSerializer):
     biller_name = serializers.CharField(source='biller.name', read_only=True)
-    
+
     class Meta:
         model = PaymentTransaction
-        fields = [
-            'transaction_id', 'payment_type', 'biller_name', 
-            'account_number', 'bill_amount', 'status', 'created_at'
-        ]
-        read_only_fields = ['transaction_id', 'status', 'created_at']
+        fields = ['id','transaction_id','payment_type','biller_name','account_number','bill_amount','status','created_at']
+        read_only_fields = ['id','transaction_id','status','created_at']
+
 
 # Serializer for handling the incoming POST request to initiate a payment
+
 class BillPaymentInputSerializer(serializers.Serializer):
-    # This serializer is used for validation only, the logic will be in the view
     payment_type = serializers.ChoiceField(choices=PAYMENT_TYPE_CHOICES)
     provider_id = serializers.PrimaryKeyRelatedField(
-        queryset=Biller.objects.all(), 
+        queryset=Biller.objects.all(),
         source='biller'
     )
     account_number = serializers.CharField(max_length=50)
     bill_amount = serializers.DecimalField(max_digits=10, decimal_places=2)
-    upi_pin = serializers.CharField(
-        write_only=True,
-        min_length=4,
-        max_length=6
-    )
+    upi_pin = serializers.CharField(max_length=6, required=False, write_only=True)
 
     def validate_payment_type(self, value):
         if value not in ['BILLS', 'RECHARGE']:
              raise serializers.ValidationError("This endpoint only handles 'BILLS' and 'RECHARGE' types for now.")
         return value
-    
-
 
 # --- 1. Utility Serializer for Dropdown Choices ---
 
@@ -90,38 +84,55 @@ class RechargePlanSerializer(serializers.ModelSerializer):
         ]
 
 # --- 3. Recharge Input/Transaction Serializer ---
+class RechargeInputSerializer(serializers.ModelSerializer):
+    account_number = serializers.CharField(max_length=50, required=True)
+    upi_pin = serializers.CharField(max_length=6, write_only=True, required=False)
 
-class RechargeInputSerializer(serializers.Serializer):
-    """
-    Handles the input data when a user selects a plan and hits 'Recharge Now'.
-    """
+    plan_amount = serializers.CharField(source='recharge_plan.amount', read_only=True)
+    operator_name = serializers.CharField(source='recharge_plan.operator', read_only=True)
     recharge_plan_id = serializers.PrimaryKeyRelatedField(
         queryset=RechargePlan.objects.all(),
         source='recharge_plan',
-        label="Selected Plan ID"
-    )
-    subscriber_id = serializers.CharField(max_length=50)
-    # The transaction amount is derived from the plan, but can be provided for safety.
-    transaction_amount = serializers.DecimalField(max_digits=10, decimal_places=2, required=False) 
-    upi_pin = serializers.CharField(
-        write_only=True,
-        min_length=4,
-        max_length=6,
-        help_text="UPI PIN for authorization"
+        label="Select Plan"
     )
 
+    class Meta:
+        model = RechargeTransaction
+        fields = [
+            'recharge_plan', 'subscriber_id', 'account_number', 'upi_pin',
+            'transaction_id', 'plan_amount', 'operator_name', 'status', 'created_at', 'recharge_plan_id',
+              # add Stripe ID here
+        ]
+        read_only_fields = ['transaction_id', 'status', 'created_at', 'plan_amount', 'operator_name']
+
+    def create(self, validated_data):
+     validated_data.pop('upi_pin', None)  # frontend field
+     user = self.context['request'].user
+     validated_data.pop('user', None)  # remove if exists
+  
+    
+     transaction = RechargeTransaction.objects.create(user=user, **validated_data)
+    
+    
+     return transaction
+
+
 class RechargeTransactionSerializer(serializers.ModelSerializer):
-    """
-    Serializes the final recorded transaction.
-    """
-    plan_amount = serializers.CharField(source='recharge_plan.amount', read_only=True)
+    plan_amount = serializers.DecimalField(source='recharge_plan.amount', read_only=True, max_digits=10, decimal_places=2)
     operator_name = serializers.CharField(source='recharge_plan.operator', read_only=True)
 
     class Meta:
         model = RechargeTransaction
-        fields = ['transaction_id', 'subscriber_id', 'plan_amount', 'operator_name', 'status', 'created_at']
-        read_only_fields = ['transaction_id', 'status', 'created_at']
-
+        fields = [
+            'id',  # internal DB id
+            'transaction_id',  # Stripe PaymentIntent ID
+            'subscriber_id',
+            'plan_amount',
+            'operator_name',
+            'status',
+            'created_at'
+        ]
+        read_only_fields = ['id', 'transaction_id', 'plan_amount', 'operator_name', 'status', 'created_at']
 class UpiInputSerializer(serializers.Serializer):
     transaction_amount = serializers.DecimalField(max_digits=10, decimal_places=2)
     from_account_id = serializers.CharField(max_length=50)
@@ -129,13 +140,9 @@ class UpiInputSerializer(serializers.Serializer):
     recipient_vpa = serializers.CharField(max_length=100, required=False, allow_blank=True)
     qr_data = serializers.CharField(max_length=500, required=False, allow_blank=True)
     
-    qr_image = serializers.ImageField(required=False)  # new field
+    qr_image = serializers.ImageField(required=False)  # optional image upload
     recipient_name = serializers.CharField(max_length=100, required=False, allow_blank=True)
-    upi_pin = serializers.CharField(
-        write_only=True,
-        min_length=4,
-        max_length=6
-    )
+    upi_pin = serializers.CharField(max_length=6, required=False, write_only=True)  # added
 
     def validate(self, data):
         recipient_vpa = data.get('recipient_vpa')
@@ -154,6 +161,7 @@ class UpiInputSerializer(serializers.Serializer):
             )
 
         return data
+
 class UpiTransactionSerializer(serializers.ModelSerializer):
     """
     Serializes the final recorded UPI transaction.
@@ -230,11 +238,7 @@ class CreditCardBillInputSerializer(serializers.Serializer):
     full_card_number = serializers.CharField(max_length=19, required=False)
     expiry_month = serializers.CharField(max_length=2, required=False)
     expiry_year = serializers.CharField(max_length=4, required=False)
-    upi_pin = serializers.CharField(
-        write_only=True,
-        min_length=4,
-        max_length=6
-    )
+
 
     def validate(self, data):
         saved_card_id = data.get('saved_card_id')
@@ -261,6 +265,7 @@ class CreditCardBillInputSerializer(serializers.Serializer):
 
         return data
 
+
 class CreditCardTransactionSerializer(serializers.ModelSerializer):
     """
     Serializes the final recorded Credit Card Transaction.
@@ -275,3 +280,4 @@ class CreditCardTransactionSerializer(serializers.ModelSerializer):
             'card_holder', 'status', 'created_at'
         ]
         read_only_fields = ['transaction_id', 'status', 'created_at']        
+        

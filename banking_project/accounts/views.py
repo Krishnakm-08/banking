@@ -1,9 +1,10 @@
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import IsAdminUser
 from rest_framework.response import Response
 from rest_framework import status
 from .models import Branch, Account,AccountOpeningApplication
-from .serializers import BranchSerializer, AccountCreateSerializer,DepositRequestSerializer, OTPVerifySerializer,AccountOpenStep1Serializer,AccountOpenOTPSerializer
+from .serializers import( BranchSerializer, AccountCreateSerializer,DepositRequestSerializer,
+                          OTPVerifySerializer,AccountOpenStep1Serializer,AccountOpenOTPSerializer,
+                          CustomerAccountListSerializer)
 import logging
 from rest_framework.views import APIView
 from django.core.cache import cache
@@ -18,16 +19,18 @@ from django.conf import settings
 from rest_framework.permissions import IsAuthenticated
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
+from loan.permissions import IsAdmin,IsUserRole,IsSubAdmin,IsAdminOrSubAdmin
+from authentication.models import UserProfile
 
 NEW_ACCOUNT_CACHE_TTL = 800
 NEW_ACCOUNT_CACHE_PREFIX = "account_open_otp_"
 
 # Set up logging for error tracking
 logger = logging.getLogger(__name__)
-
+User = get_user_model()
 # ----- Branch IFSC Lookup -----
 @api_view(['GET'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsAuthenticated])
 def get_all_ifsc_codes(request):
     try:
         branches = Branch.objects.all()
@@ -40,36 +43,58 @@ def get_all_ifsc_codes(request):
             {"detail": "An internal server error occurred while retrieving IFSC codes."},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
-
-
-
-# ----- Create Account -----
 @api_view(['POST'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsAdmin, IsSubAdmin])
 def create_new_account(request):
+
+    customer_id = request.data.get("customer_id")
+    email = request.data.get("email")
+    phone = request.data.get("mobile_number")  # <-- FIXED
+
+    # Required fields
+    if not customer_id:
+        return Response({"detail": "customer_id is required."}, status=400)
+
+    if not email:
+        return Response({"detail": "email is required."}, status=400)
+
+    if not phone:
+        return Response({"detail": "mobile_number is required."}, status=400)
+
+    # 1. Verify customer_id exists
+    try:
+        profile = UserProfile.objects.get(customer_id=customer_id)
+    except UserProfile.DoesNotExist:
+        return Response({"detail": "Invalid customer_id. Customer not found."}, status=404)
+
+    # 2. Verify email matches
+    if profile.user.email.lower() != email.lower():
+        return Response({"detail": "Email does not match this customer."}, status=400)
+
+    # 3. Verify phone matches
+    if profile.phone != phone:
+        return Response({"detail": "Phone number does not match this customer."}, status=400)
+
+    # 4. Verify user is verified
+    if not profile.is_verified:
+        return Response({"detail": "Customer is not verified."}, status=403)
+
+    # 5. Only normal users can have accounts
+    if profile.role != "user":
+        return Response({"detail": "Only regular users can have bank accounts."}, status=403)
+
+    # 6. Create account
     serializer = AccountCreateSerializer(data=request.data)
 
     if serializer.is_valid():
-        try:
-            user_id = request.data.get("user")  # this should come from your POST data
-            account = serializer.save(user_id=user_id)
+        account = serializer.save(user=profile.user)
+        return Response(AccountCreateSerializer(account).data, status=201)
 
-            # Return full account details
-            response_serializer = AccountCreateSerializer(account)
-            return Response(response_serializer.data, status=status.HTTP_201_CREATED)
-        except Exception as e:
-            logger.error(f"Error saving new account: {e}", exc_info=True)
-            return Response(
-                {"detail": "Error processing account creation.", "error": str(e)}, 
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
-    
-    return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
+    return Response(serializer.errors, status=400)
 
 # ----- Update Account -----
 @api_view(['PUT', 'PATCH'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsAdmin,IsSubAdmin])
 def update_account(request, pk):
     """
     Update an existing account by its primary key.
@@ -92,7 +117,7 @@ def update_account(request, pk):
 
 # ----- Get or Delete Account -----
 @api_view(['GET', 'DELETE'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsAdmin,IsSubAdmin])
 def account_detail(request, pk):
     """
     GET: Retrieve account details by primary key.
@@ -115,9 +140,18 @@ def account_detail(request, pk):
             logger.error(f"Error deleting account: {e}", exc_info=True)
             return Response({"detail": "Error deleting account."}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated,IsAdminOrSubAdmin])
+def list_all_customer_accounts(request):
+    accounts = Account.objects.all()
+    serializer = CustomerAccountListSerializer(accounts, many=True)
+    return Response(serializer.data, status=200)
+
+
          # ----- Search Accounts -----
 @api_view(['GET'])
-@permission_classes([IsAdminUser])
+@permission_classes([IsAdmin,IsSubAdmin])
 def search_accounts(request):
     """
     Search accounts by account_number or mobile_number.
@@ -146,12 +180,14 @@ def search_accounts(request):
 
     serializer = AccountCreateSerializer(accounts, many=True)
     return Response(serializer.data)
+
+
     
 class DepositRequestAPIView(APIView):
     """
     Handles the initial request for deposit, simulates payment, sends OTP.
     """
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated,IsUserRole]
 
     def post(self, request, *args, **kwargs):
         # 1. Validate the input data
@@ -265,7 +301,7 @@ class DepositVerifyAPIView(APIView):
                             status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
 class AccountOpenSubmitAPIView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated,IsUserRole]
 
     def post(self, request):
         serializer = AccountOpenStep1Serializer(data=request.data)
@@ -310,8 +346,9 @@ class AccountOpenSubmitAPIView(APIView):
 
 
 # ---------------- Step 2: Verify OTP & Create Application ----------------
+# ---------------- Step 2: Verify OTP & Create Application + REAL ACCOUNT ----------------
 class AccountOpenVerifyOTPAPIView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated,IsUserRole]
 
     def post(self, request):
         serializer = AccountOpenOTPSerializer(data=request.data)
@@ -346,12 +383,64 @@ class AccountOpenVerifyOTPAPIView(APIView):
             address=cached.get('address', ''),
             account_type=cached['account_type'],
             initial_deposit=cached['initial_deposit'],
+            upi_pin=cached['upi_pin'], 
             **account_file_data
         )
+
+        # ⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐
+        # ⭐ CREATE REAL ACCOUNT HERE ⭐
+        # ⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐
+
+        # 1. choose a branch (first branch)
+        branch = Branch.objects.first()
+        if not branch:
+            return Response({"error": "No branch exists. Add branch first."}, status=500)
+
+        # 2. generate account number
+        account_number = str(random.randint(10**9, 10**10 - 1))  # 10 digit number
+
+        # 3. create real account
+        real_account = Account.objects.create(
+            user=request.user,
+            account_number=account_number,
+            account_type=account_application.account_type,
+            
+
+            branch=branch,
+            ifsc_code=branch.ifsc_code,
+
+            opening_balance=account_application.initial_deposit,
+            current_balance=account_application.initial_deposit,
+
+            full_name=account_application.full_name,
+            customer_id=request.user.userprofile.customer_id,
+
+            dob=date.today(),  # change if you want profile DOB
+            mobile_number=account_application.mobile_number,
+            address=account_application.address,
+            email=account_application.email,
+
+            # documents
+            customer_photo=account_application.customer_photo,
+            aadhaar_front=account_application.aadhaar_front,
+            aadhaar_back=account_application.aadhaar_back,
+            pan_card=account_application.pan_card,
+            address_proof=account_application.address_proof,
+            upi_pin=account_application.upi_pin,
+            interest_rate=0,
+            status="Active"
+        )
+
+        # 4. update application status
+        account_application.status = "Completed"
+        account_application.save()
+
+        # ⭐ END REAL ACCOUNT CREATION ⭐
 
         cache.delete(cache_key)
 
         return Response({
-            "message": "Account application submitted successfully.",
-            "application_id": account_application.id
+            "message": "Account created successfully!",
+            "application_id": account_application.id,
+            "account_number": real_account.account_number
         }, status=201)

@@ -8,6 +8,7 @@ from .views import (
     ReplaceCardDetailView, 
     BlockCardRequestView,
     ReplaceCardListView,
+    CardApplicationDetailView
 )
 
 urlpatterns = [
@@ -18,6 +19,7 @@ urlpatterns = [
     # Card Applications
     path('apply-card/', CardApplicationCreateView.as_view(), name='card-application-create'),  # POST apply
     path('applications/', CardApplicationListView.as_view(), name='card-application-list'),  # GET all applications
+    path("admin/card-update/<application_id>/", CardApplicationDetailView.as_view(), name='card-application-update'),
 
     path('replace-list/', ReplaceCardListView.as_view(), name='replace-card-list'), 
     

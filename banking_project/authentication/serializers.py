@@ -11,6 +11,18 @@ class SignupSerializer(serializers.Serializer):
     phone = serializers.CharField(max_length=15, required=False, allow_blank=True)
     password = serializers.CharField(write_only=True, min_length=6)
     confirm_password = serializers.CharField(write_only=True, min_length=6)
+    role = serializers.ChoiceField(choices=["user", "subadmin"], default="user")
+    department = serializers.CharField(required=False, allow_null=True, allow_blank=True)
+
+    def validate(self, data):
+        role = data.get("role")
+
+        # Department required only for subadmin
+        if role == "subadmin" and not data.get("department"):
+            raise serializers.ValidationError({"department": "Department is required for subadmin"})
+
+        return data
+
 
     def validate_email(self, value):
         if User.objects.filter(email__iexact=value).exists():
@@ -38,9 +50,13 @@ class LoginSerializer(serializers.Serializer):
 class ForgotPasswordSerializer(serializers.Serializer):
     email = serializers.EmailField()
 
-class ResetPasswordSerializer(serializers.Serializer):
+class VerifyResetOTPSerializer(serializers.Serializer):
     email = serializers.EmailField()
     otp = serializers.CharField(max_length=6)
+
+
+class ResetPasswordSerializer(serializers.Serializer):
+    email = serializers.EmailField()
     new_password = serializers.CharField(write_only=True, min_length=6)
     confirm_password = serializers.CharField(write_only=True, min_length=6)
 
@@ -51,12 +67,14 @@ class ResetPasswordSerializer(serializers.Serializer):
         return data
 
 class ChangePasswordSerializer(serializers.Serializer):
-    old_password = serializers.CharField(write_only=True)
-    new_password = serializers.CharField(write_only=True, min_length=6)
+    old_password = serializers.CharField(required=True)
+    new_password = serializers.CharField(required=True)
+    confirm_password = serializers.CharField(required=True)
 
-    def validate_new_password(self, value):
-        validate_password(value)
-        return value
+    def validate(self, data):
+        if data["new_password"] != data["confirm_password"]:
+            raise serializers.ValidationError({"confirm_password": "Passwords do not match"})
+        return data
 
 class ProfileSerializer(serializers.ModelSerializer):
     email = serializers.SerializerMethodField(read_only=True)
@@ -65,9 +83,13 @@ class ProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model = UserProfile
         fields = ['customer_id','full_name', 'phone', 'is_verified', 'email', 'role']
-
+        read_only_fields = ["customer_id",'email','is_verified', 'role']
     def get_email(self, obj):
         return obj.user.email
 
     def get_role(self, obj):
         return obj.role
+    
+
+
+    

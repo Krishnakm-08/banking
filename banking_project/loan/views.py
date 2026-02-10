@@ -1,4 +1,4 @@
-from django.shortcuts import render
+from django.shortcuts import get_object_or_404, render
 
 # Create your views here.
 from rest_framework.views import APIView
@@ -6,7 +6,7 @@ from rest_framework.response import Response
 from rest_framework import status
 from .serializers import LoanProductSerializer,LoanApplicationSerializer,LoanApplicationAdminListSerializer,EMICalculationSerializer,CalculateEMISerializer
 from .models import LoanProduct,LoanApplication,EMICalculation
-from authentication.permissions import IsAdmin,IsUserRole 
+from .permissions import IsAdmin,IsUserRole,IsSubAdmin ,IsAdminOrSubAdmin
 from rest_framework import status, generics
 from rest_framework.permissions import IsAuthenticated
 
@@ -22,7 +22,7 @@ class LoanProductCreateAPIView(APIView):
     
 
 class LoanApplicationCreateAPIView(generics.CreateAPIView):
-    permission_classes = [IsAuthenticated, IsUserRole]
+    permission_classes = [ IsUserRole,IsAuthenticated]
     serializer_class = LoanApplicationSerializer
 
     def perform_create(self, serializer):
@@ -30,18 +30,56 @@ class LoanApplicationCreateAPIView(generics.CreateAPIView):
         serializer.save(user=self.request.user)
 
 
-# User list their applications
-class LoanApplicationListAPIView(generics.ListAPIView):
-    permission_classes = [IsAuthenticated, IsUserRole]
-    serializer_class = LoanApplicationSerializer
+from accounts.models import Account
 
-    def get_queryset(self):
-        return LoanApplication.objects.filter(user=self.request.user).order_by("-created_at")
+class LoanApplicationListAPIView(APIView):
+    permission_classes = [IsAuthenticated, IsAdminOrSubAdmin]
+
+    def get(self, request, pk=None):
+        """
+        GET:
+        - If pk is None → return list of all loan applications + account summary
+        - If pk is provided → return single loan application details
+        """
+        if pk:
+            application = get_object_or_404(LoanApplication, pk=pk)
+            serializer = LoanApplicationSerializer(application)
+            return Response(serializer.data, status=status.HTTP_200_OK)
+        else:
+            # List all applications + counts
+            applications = LoanApplication.objects.select_related('user', 'loan_product').all().order_by('-created_at')
+            serializer = LoanApplicationAdminListSerializer(applications, many=True)
+
+            total_accounts = Account.objects.count()
+            total_savings_accounts = Account.objects.filter(account_type="savings").count()
+            total_loan_accounts = LoanApplication.objects.filter(status="approved").count()
+
+            return Response({
+                "total_accounts": total_accounts,
+                "total_savings_accounts": total_savings_accounts,
+                "total_loan_accounts": total_loan_accounts,
+                "applications": serializer.data
+            }, status=status.HTTP_200_OK)
+
+    def patch(self, request, pk):
+        """Edit a loan application"""
+        application = get_object_or_404(LoanApplication, pk=pk)
+        serializer = LoanApplicationSerializer(application, data=request.data, partial=True)
+        if serializer.is_valid():
+            serializer.save()
+            return Response({"message": "Application updated successfully", "data": serializer.data})
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    def delete(self, request, pk):
+        """Delete a loan application"""
+        application = get_object_or_404(LoanApplication, pk=pk)
+        application.delete()
+        return Response({"message": "Application deleted successfully."}, status=status.HTTP_200_OK)
 
 
 # Admin approve/reject view (admin-only)
 class LoanApplicationStatusUpdateAPIView(APIView):
-    permission_classes = [IsAuthenticated, IsAdmin]
+    permission_classes = [IsAuthenticated, IsAdminOrSubAdmin]
 
     def post(self, request, pk):
         try:
@@ -62,7 +100,7 @@ class LoanApplicationStatusUpdateAPIView(APIView):
         return Response({"message": f"Application {app.status}."})   
 
 class LoanApplicationAdminListAPIView(generics.ListAPIView):
-    permission_classes = [IsAuthenticated, IsAdmin]
+    permission_classes = [IsAuthenticated, IsAdminOrSubAdmin]
     serializer_class = LoanApplicationAdminListSerializer
 
     def get_queryset(self):

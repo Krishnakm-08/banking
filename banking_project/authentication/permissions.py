@@ -27,18 +27,49 @@ class IsAdmin(BasePermission):
             return True
 
         return False
+    
 class IsUserRole(BasePermission):
     """
-    Allow access only to users whose UserProfile.role == 'user'
+    Allow only authenticated users with profile.role == 'user' (not admin).
+    If you want subadmins allowed later, update logic.
     """
     def has_permission(self, request, view):
-        # Ensure user is authenticated
-        if not request.user or request.user.is_anonymous:
+        user = request.user
+        if not user or not user.is_authenticated:
             return False
-        
-        # Check user profile exists
-        if not hasattr(request.user, "userprofile"):
+
+        # superusers / admins should not use user-only endpoints for applying
+        if user.is_superuser:
             return False
-        
-        # Check role
-        return request.user.userprofile.role == "user"
+
+        # check userprofile.role safely
+        profile = getattr(user, "userprofile", None)
+        if profile and profile.role == "user":
+            return True
+
+        return False
+
+
+class IsSubAdmin(BasePermission):
+    """
+    Allows only:
+    - Django staff users
+    - AND userprofile.role == 'subadmin'
+    """
+    def has_permission(self, request, view):
+        user = request.user
+
+        if not user or not user.is_authenticated:
+            return False
+
+        # Must be staff
+        if not user.is_staff:
+            return False
+
+        # Must have role = subadmin
+        profile = getattr(user, "userprofile", None)
+        if profile and profile.role == "subadmin":
+            return True
+
+        return False
+

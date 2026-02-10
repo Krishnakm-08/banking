@@ -132,7 +132,7 @@ STATUS_CHOICES = (
 class MutualFundInvestment(models.Model):
     # Link to user
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="mutual_investments")
-
+    
     # Personal details (copied snapshot at time of request)
     full_name = models.CharField(max_length=150)
     email = models.EmailField()

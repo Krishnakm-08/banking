@@ -13,9 +13,16 @@ urlpatterns = [
     # Password
     path('forgot-password/', views.forgot_password),
     path('reset-password/', views.reset_password),
+    path('reset-password-otp/', views.verify_reset_otp),
+    
     path('change-password/', views.change_password),
 
     # Profile
     path('me/', views.me),
     path('profile/', views.profile),   # GET and PUT
+
+    path("manage-subadmin/<int:user_id>/", views.manage_subadmin),
+    path("all-subadmins/", views.all_subadmins),
+
+
 ]

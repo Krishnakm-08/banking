@@ -7,6 +7,14 @@ import uuid
 # Get the User model defined in settings (usually django.contrib.auth.User)
 User = settings.AUTH_USER_MODEL
 
+
+STATUS_CHOICES = (
+    ("PENDING", "Pending"),
+    ("SUCCESS", "Success"),
+    ("FAILED", "Failed"),
+    ("PROCESSING", "Processing"),
+)
+
 # Define common payment types based on your list
 PAYMENT_TYPE_CHOICES = (
     ('BILLS', 'Pay bills'),
@@ -15,43 +23,7 @@ PAYMENT_TYPE_CHOICES = (
     ('CC_BILL', 'Credit card bills'),
 )
 
-class Biller(models.Model):
-    """
-    Represents a company or service (e.g., Electricity board, Telecom provider)
-    that a user can pay. Used to populate the 'Provider' dropdown.
-    """
-    name = models.CharField(max_length=100, unique=True)
-    category = models.CharField(max_length=50) # e.g., 'Electricity', 'Water', 'Mobile'
-    is_active = models.BooleanField(default=True)
-
-    def __str__(self):
-        return f"{self.name} ({self.category})"
-
-class PaymentTransaction(models.Model):
-    """
-    Records a successful bill payment or transaction.
-    """
-    # Links to the User model, which is managed by your separate auth system
-    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='transactions')
-    
-    # Details of the payment
-    payment_type = models.CharField(max_length=20, choices=PAYMENT_TYPE_CHOICES)
-    biller = models.ForeignKey(Biller, on_delete=models.SET_NULL, null=True, blank=True)
-    account_number = models.CharField(max_length=50)
-    bill_amount = models.DecimalField(max_digits=10, decimal_places=2)
-    
-    # Status and timestamps
-    transaction_id = models.UUIDField(unique=True)
-    status = models.CharField(max_length=20, default='PENDING') # 'SUCCESS', 'FAILED', 'PENDING'
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        ordering = ['-created_at']
-
-    def __str__(self):
-        return f"Txn {self.transaction_id} by {self.user.username} for {self.bill_amount}"
-    
+   
 
 RECHARGE_TYPE_CHOICES = (
     ('MOBILE', 'Mobile Prepaid'),
@@ -85,6 +57,70 @@ CIRCLE_CHOICES = (
     ('TN', 'Tamil Nadu'),
     ('GJ', 'Gujarat'),
 )
+
+RECHARGE_TYPE_CHOICES = (
+    ('MOBILE', 'Mobile Prepaid'),
+    ('DTH', 'DTH'),
+    ('DATA_CARD', 'Data Card'),
+)
+
+
+
+
+
+
+
+
+
+
+class Biller(models.Model):
+    """
+    Represents a company or service (e.g., Electricity board, Telecom provider)
+    that a user can pay. Used to populate the 'Provider' dropdown.
+    """
+    name = models.CharField(max_length=100, unique=True)
+    category = models.CharField(max_length=50) # e.g., 'Electricity', 'Water', 'Mobile'
+    is_active = models.BooleanField(default=True)
+
+    def __str__(self):
+        return f"{self.name} ({self.category})"
+    
+ 
+
+class PaymentTransaction(models.Model):
+    """
+    Records a successful bill payment or transaction.
+    """
+    # Links to the User model, which is managed by your separate auth system
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='transactions')
+    
+    # Details of the payment
+    payment_type = models.CharField(max_length=20, choices=PAYMENT_TYPE_CHOICES)
+    biller = models.ForeignKey(Biller, on_delete=models.SET_NULL, null=True, blank=True)
+    account_number = models.CharField(max_length=50)
+    bill_amount = models.DecimalField(max_digits=10, decimal_places=2)
+    razorpay_order_id = models.CharField(
+    max_length=200,
+    unique=True,
+    null=True,
+    blank=True
+)
+    # Status and timestamps
+    # payments/models.py
+    transaction_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="PENDING")
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"Txn {self.transaction_id} by {self.user.username} for {self.bill_amount}"
+    
+
 
 # --- Recharge-Specific Models ---
 
@@ -121,15 +157,21 @@ class RechargeTransaction(models.Model):
     
     # Details from the form
     subscriber_id = models.CharField(max_length=50)
-    transaction_amount = models.DecimalField(max_digits=10, decimal_places=2)
     
+    account_number = models.CharField(max_length=50, blank=True, null=True)
+    razorpay_order_id = models.CharField(max_length=200,unique=True,null=True,blank=True)
     # Status and timestamps
-    transaction_id = models.UUIDField(unique=True)
-    status = models.CharField(max_length=20, default='PENDING') # 'SUCCESS', 'FAILED', 'PENDING'
+    transaction_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+ 
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="PENDING")
+
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
         return f"Recharge {self.transaction_id} for {self.subscriber_id}"
+    
+
+
     
 class UpiTransaction(models.Model):
     """
@@ -145,10 +187,18 @@ class UpiTransaction(models.Model):
     recipient_vpa = models.CharField(_("Recipient VPA"), max_length=100, blank=True, null=True, help_text="Virtual Payment Address")
     recipient_name = models.CharField(_("Recipient Name"), max_length=100, blank=True, null=True)
     qr_data = models.TextField(_("QR Data"), blank=True, null=True, help_text="Raw data parsed from QR code (if applicable)")
+    razorpay_order_id = models.CharField(
+    max_length=200,
+    unique=True,
+    null=True,
+    blank=True
+)
+
 
     # Status and timestamps
-    transaction_id = models.UUIDField(unique=True)
-    status = models.CharField(max_length=20, default='PENDING') # 'SUCCESS', 'FAILED', 'PENDING'
+    transaction_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="PENDING")
+
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
@@ -199,10 +249,17 @@ class CreditCardTransaction(models.Model):
     # The full card number used for this transaction (NOT stored in production DB, 
     # but included here to represent the data passed to the gateway)
     full_card_number_sent = models.CharField(_("Full Card Number (Input)"), max_length=16) 
-
+    
     # Status and timestamps
-    transaction_id = models.UUIDField(unique=True, default=uuid.uuid4) # Use default UUID
-    status = models.CharField(max_length=20, default='PENDING') # 'SUCCESS', 'FAILED', 'PENDING'
+    transaction_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="PENDING")
+    razorpay_order_id = models.CharField(
+    max_length=200,
+    unique=True,
+    null=True,
+    blank=True
+)
+
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
@@ -210,28 +267,3 @@ class CreditCardTransaction(models.Model):
 
     class Meta:
         ordering = ['-created_at']    
-
-class Payment(models.Model):
-    STATUS_CHOICES = (
-        ("pending", "Pending"),
-        ("paid", "Paid"),
-        ("failed", "Failed"),
-    )
-
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
-
-    payment_intent_id = models.CharField(max_length=100)   # Stripe PaymentIntent ID
-    amount = models.DecimalField(max_digits=14, decimal_places=2)
-
-    # IMPORTANT (Routing Logic)
-    app_name = models.CharField(max_length=50)             # investment / accounts / transfer / payment
-    object_type = models.CharField(max_length=50)          # mutualfund / fixeddeposit / govbond / deposit / transaction / upi etc.
-    object_id = models.IntegerField()                      # ID from the target table
-
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="pending")
-
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    def __str__(self):
-        return f"Payment {self.id} - {self.status}"

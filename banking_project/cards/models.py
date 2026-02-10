@@ -43,6 +43,13 @@ class CardApplication(models.Model):
     pan_copy = models.FileField(upload_to="pan_copy/", null=True, blank=True)
 
     applied_on = models.DateTimeField(auto_now_add=True)
+    STATUS_CHOICES = (
+        ('pending', 'Pending'),
+        ('approved', 'Approved'),
+        ('rejected', 'Rejected'),
+    )
+
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending')
 
     def __str__(self):
         return f'{self.account_holder_name} - {self.card_category.name}'    

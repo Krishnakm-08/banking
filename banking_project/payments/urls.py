@@ -1,7 +1,6 @@
 from django.urls import path
 from .views import( BillPaymentListCreateView, BillerListView , DropdownChoicesView,   RechargePlanListView,    RechargeInitiateView,
-                   UpiInitiateView,SavedCreditCardListCreateView,SavedCreditCardListCreateView,CreditCardBillInitiateView,
-                   CreateStripePaymentIntentView,StripeWebhookView)
+                   UpiInitiateView,SavedCreditCardListCreateView,CreditCardBillInitiateView, VerifyRazorpayPayment)
 urlpatterns = [
     # Endpoint to get the list of billers for the dropdown
     
@@ -29,8 +28,16 @@ urlpatterns = [
     # Initiate the credit card bill payment
     path('ccbill/initiate/', CreditCardBillInitiateView.as_view(), name='ccbill-initiate'),
 
-    path("stripe/create-intent/", CreateStripePaymentIntentView.as_view(), name="create-stripe-intent"),
-    path("stripe/update-status/", StripeWebhookView.as_view(), name="update-stripe-status"),
+    # path("create/", CreatePaymentIntentView.as_view(), name="create-stripe-intent"),
+    # path('verify-upi/', VerifyUpiPinView.as_view(), name="verify-upi"),
+
+    # path('confirm-payment/<int:transaction_id>/', ConfirmPaymentView.as_view(), name="payment-status"),
+    # path("razorpay_webhook/", razorpay_webhook, name="update-razorpay_webhook"),
+    path("verify-payment/", VerifyRazorpayPayment.as_view()),
+
+    # path('payments/<int:transaction_id>/status/', CheckTransactionStatusView.as_view(), name='check-payment-status'),
+    # path('create-payment-intent/', create_payment_intent, name='create-payment-intent'),
+
 
     
 ]

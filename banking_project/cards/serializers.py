@@ -23,8 +23,7 @@ class CardApplicationSerializer(serializers.ModelSerializer):
     applied_for = serializers.CharField(source='card_category.name', read_only=True)
     
     # Action fields (Simulated icons/status)
-    action_approve = serializers.SerializerMethodField()
-    action_reject = serializers.SerializerMethodField()
+
     
     
     class Meta:
@@ -40,8 +39,7 @@ class CardApplicationSerializer(serializers.ModelSerializer):
             'account_number',
             'account_type',
             'applied_for',
-            'action_approve',
-            'action_reject',
+          'status',
             
             # Include the Foreign Key fields so that they can be written (POST) 
             # and read by the derived fields above.
@@ -70,12 +68,7 @@ class CardApplicationSerializer(serializers.ModelSerializer):
             'customer_id', 'action_approve', 'action_reject'
         ]
 
-    def get_action_approve(self, obj):
-        return True 
 
-    def get_action_reject(self, obj):
-        return True
-    
 
     # card_app/serializers.py (Add this new Serializer)
 

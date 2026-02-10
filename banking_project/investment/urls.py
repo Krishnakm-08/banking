@@ -10,8 +10,8 @@ from .views import (
     DematReviewView,CreateDematAccountView,FDCreateView,FDConfirmView,FDPaymentSummaryView,
         GovernmentSchemeListView, GovernmentSchemeDetailView,
 GovernmentInvestmentProfileCreateView, GovernmentInvestmentDetailView,
-    GovernmentContributionCreateView,GovernmentPaymentSummaryView,VerifyGovUPIView,AllInvestmentsView,EditInvestmentView,AdminInvestmentListView,
-    FDSendOTPView,FDVerifyOTPView,WalletToAccountWithdrawView
+    GovernmentContributionCreateView,GovernmentPaymentSummaryView,AllInvestmentsView,EditInvestmentView,AdminInvestmentListView,
+    FDSendOTPView,FDVerifyOTPView,WalletToAccountWithdrawView,SendOTPView,VerifyOTPView,SendGovOTPView,VerifyGovOTPView
 )
 
 from .views import SendOTPView1,VerifyOTPView1
@@ -25,8 +25,8 @@ urlpatterns = [
 
     path("mutual/create/", MutualFundCreateView.as_view(), name="mutual-create"),
     path("mutual/<int:investment_id>/", MutualFundDetailView.as_view(), name="mutual-detail"),
-    # path("mutual/send-otp/", SendOTPView.as_view(), name="mutual-send-otp"),
-    # path("mutual/verify-otp/", VerifyOTPView.as_view(), name="mutual-verify-otp"),
+    path("mutual/send-otp/", SendOTPView.as_view(), name="mutual-send-otp"),
+    path("mutual/verify-otp/", VerifyOTPView.as_view(), name="mutual-verify-otp"),
 
 
     path("demat/send-otp/", SendDematOTPView.as_view(), name="demat-send-otp"),
@@ -48,12 +48,12 @@ urlpatterns = [
     path("investments/create/", GovernmentInvestmentProfileCreateView.as_view(), name="gov-invest-create"),
     path("investments/<int:id>/", GovernmentInvestmentDetailView.as_view(), name="gov-invest-detail"),
 
-    # path("investments/send-otp/", SendGovOTPView.as_view(), name="gov-send-otp"),
-    # path("investments/verify-otp/", VerifyGovOTPView.as_view(), name="gov-verify-otp"),
+    path("investments/send-otp/", SendGovOTPView.as_view(), name="gov-send-otp"),
+    path("investments/verify-otp/", VerifyGovOTPView.as_view(), name="gov-verify-otp"),
 
     # urls.py (append)
     path("investments/add-contribution/", GovernmentContributionCreateView.as_view(), name="gov-add-contribution"),
-    path("investments/verify-upi/", VerifyGovUPIView.as_view(), name="gov-verify-upi"),
+    
     path("investments/<int:id>/payment-summary/", GovernmentPaymentSummaryView.as_view(), name="gov-payment-summary"),
 
 

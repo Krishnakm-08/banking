@@ -117,9 +117,9 @@ class MutualFundSummarySerializer(serializers.ModelSerializer):
         return f"₹{value:,} (approx.)"
 
 
-# class OTPVerifySerializer(serializers.Serializer):
-#     investment_id = serializers.IntegerField()
-#     otp = serializers.CharField(max_length=6)
+class OTPVerifySerializer(serializers.Serializer):
+    investment_id = serializers.IntegerField()
+    otp = serializers.CharField(max_length=6)
 # -----------------------------------------------------------------------------
 class SendMobileOTPSerializer(serializers.Serializer):
     mobile_number = serializers.CharField(max_length=20)    
@@ -352,21 +352,6 @@ class GovernmentContributionCreateSerializer(serializers.Serializer):
             raise serializers.ValidationError("Investment must be verified via OTP before making payment.")
         return attrs
 
-class VerifyUPIPaymentSerializer(serializers.Serializer):
-    investment_id = serializers.IntegerField()
-    upi_pin = serializers.CharField(max_length=6, min_length=6)
-
-    def validate_investment_id(self, value):
-        try:
-            inv = GovernmentInvestment.objects.get(id=value)
-        except GovernmentInvestment.DoesNotExist:
-            raise serializers.ValidationError("Invalid investment id")
-        return inv
-
-    def validate_upi_pin(self, value):
-        if not value.isdigit() or len(value) != 6:
-            raise serializers.ValidationError("UPI PIN must be exactly 6 digits")
-        return value
 
 class PaymentSummarySerializer(serializers.ModelSerializer):
     scheme_name = serializers.SerializerMethodField()

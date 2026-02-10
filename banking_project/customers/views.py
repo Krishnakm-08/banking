@@ -8,8 +8,10 @@ from rest_framework import filters # Import DRF's built-in search/ordering filte
 
 from authentication.models import UserProfile
 from .serializers import CustomerSerializer
-from .permissions import IsAdminUserCustom
+# from .permissions import IsAdminUserCustom
 from .filters import CustomerFilter # Import your new filter class
+from loan.permissions import IsAdminOrSubAdmin,IsAdmin,IsUserRole,IsSubAdmin
+from rest_framework.permissions import IsAuthenticated
 
 # ============================================
 # LIST CUSTOMERS (Using Class-Based View for filtering/searching)
@@ -18,7 +20,7 @@ class CustomerListAPIView(generics.ListAPIView):
     # Only retrieve users with the 'user' role
     queryset = UserProfile.objects.filter(role="user").select_related('user')
     serializer_class = CustomerSerializer
-    permission_classes = [IsAdminUserCustom]
+    permission_classes = [IsAuthenticated,IsAdminOrSubAdmin]
     
     # 1. Add the DjangoFilterBackend for custom filters (like status)
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]
@@ -41,7 +43,7 @@ class CustomerListAPIView(generics.ListAPIView):
 
 # GET, UPDATE, DELETE SINGLE CUSTOMER (Keep as is, or convert to a CBV too)
 @api_view(["GET", "PUT", "PATCH", "DELETE"])
-@permission_classes([IsAdminUserCustom])
+@permission_classes([IsAuthenticated,IsAdminOrSubAdmin])
 def customer_detail(request, customer_id):
     # ... (rest of your customer_detail code is fine)
     try:

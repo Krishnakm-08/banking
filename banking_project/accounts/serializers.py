@@ -43,30 +43,33 @@ class AccountCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Account
         fields = [
-            'id', 'full_name', 'customer_id', 'dob', 'mobile_number', 'address', 'email',
+             'id','full_name', 'customer_id', 'dob', 'mobile_number', 'address', 'email',
             'account_number', 'opening_date', 'account_type', 'opening_balance', 'current_balance', 
             'interest_rate', 'status', 'branch', 'ifsc_code', 
             'nominee_name', 'nominee_relationship', 'nominee_dob', 'nominee_contact',
             'customer_photo', 'aadhaar_front', 'aadhaar_back', 'pan_card', 'address_proof'
         ]
-        read_only_fields = ('id', 'ifsc_code', 'current_balance', 'opening_date')
-
+        
+        read_only_fields = ( 'id','ifsc_code', 'current_balance', 'opening_date','email','account_number','mobile_number','customer_id')
     def validate(self, data):
-        # Validate account type choices
-        if data['account_type'] not in ['Savings','FixedDeposit','Current']:
-            raise serializers.ValidationError({"account_type": "Invalid account type."})
-        
-        # Validate account status choices
-        if data['status'] not in ['Active','Frozen','Closed']:
-            raise serializers.ValidationError({"status": "Invalid account status."})
-        
-        # Ensure all required files are uploaded
-        required_files = ['customer_photo','aadhaar_front','aadhaar_back','pan_card','address_proof']
-        for f in required_files:
-            if not data.get(f):
-                raise serializers.ValidationError({f: f"{f.replace('_',' ').title()} is required."})
-        
-        return data
+    # Only validate if 'account_type' is provided
+     account_type = data.get('account_type')
+     if account_type and account_type not in ['Savings','FixedDeposit','Current']:
+        raise serializers.ValidationError({"account_type": "Invalid account type."})
+    
+    # Only validate if 'status' is provided
+     status_val = data.get('status')
+     if status_val and status_val not in ['Active','Frozen','Closed']:
+        raise serializers.ValidationError({"status": "Invalid account status."})
+    
+    # Ensure all required files are uploaded if they are provided
+     required_files = ['customer_photo','aadhaar_front','aadhaar_back','pan_card','address_proof']
+     for f in required_files:
+        if f in data and not data.get(f):
+            raise serializers.ValidationError({f: f"{f.replace('_',' ').title()} is required."})
+    
+     return data
+
 
     def create(self, validated_data):
         branch = validated_data.get('branch')
@@ -75,6 +78,25 @@ class AccountCreateSerializer(serializers.ModelSerializer):
         account = Account.objects.create(**validated_data)
         return account
     
+
+class CustomerAccountListSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Account
+        fields = [
+            "id",
+            "customer_id",
+            "full_name",
+            "mobile_number",
+            "email",
+            "address",
+            "account_number",
+            "account_type",
+            "opening_date",
+            "current_balance",
+            "status",
+            "branch",
+        ]
+
 
 
 
@@ -177,6 +199,13 @@ class AccountOpenStep1Serializer(serializers.Serializer):
     aadhaar_back = serializers.FileField(required=True)
     pan_card = serializers.FileField(required=True)
     address_proof = serializers.FileField(required=True)
+    upi_pin = serializers.CharField(min_length=4, max_length=6, write_only=True)
+
+    def validate_upi_pin(self, value):
+        if not value.isdigit():
+            raise serializers.ValidationError("UPI PIN must be numeric")
+        return value
+
 
 class AccountOpenOTPSerializer(serializers.Serializer):
     session_token = serializers.UUIDField()

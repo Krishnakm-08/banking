@@ -27,6 +27,7 @@ urlpatterns = [
     path('api/transfer/', include('transfer.urls')),
     path('api/loan/', include('loan.urls')),
     path('api/investment/', include('investment.urls')),
+    path('api/support/', include('support.urls')),
     
 
 ]

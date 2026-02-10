@@ -11,8 +11,8 @@ from django.db.models import Q # Import Q for complex lookups
 # ⭐️ Import Account model for validation in the Create View ⭐️
 # Assuming 'accounts.models' is where your Account model is located
 from accounts.models import Account 
-
-
+from loan.permissions import IsSubAdmin,IsAdmin,IsUserRole,IsAdminOrSubAdmin
+from rest_framework.permissions import IsAuthenticated
 # --------------------------------------------------------
 # CARD CATEGORY LIST / CREATE
 # --------------------------------------------------------
@@ -95,41 +95,35 @@ class CardCategoryDetailView(APIView):
 # USER APPLIES FOR A CARD
 # --------------------------------------------------------
 class CardApplicationCreateView(APIView):
-    """
-    POST /api/apply-card/
-    """
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsAuthenticated]
 
     def post(self, request):
-        # ⭐️ CHANGE: Remove manual check for category_id and linked_account_id ⭐️
-        # The serializer will now handle validation for required fields.
-        
-        # We still need to fetch the category name *only* for the success message.
-        category_id = request.data.get("card_category")
 
-        # 1. Serialize and Validate Data
-        serializer = CardApplicationSerializer(data=request.data)
-        
+        # ❌ Admin cannot apply
+        if request.user.is_staff or request.user.is_superuser:
+            return Response({"error": "Admin cannot apply for cards."}, status=403)
+
+        # FIX: User may have multiple accounts → pick primary/main one
+        user_account = Account.objects.filter(user=request.user).order_by('id').first()
+
+        if not user_account:
+            return Response(
+                {"error": "You do not have an active bank account. Cannot apply for card."},
+                status=400
+            )
+
+        # Auto attach linked_account
+        data = request.data.copy()
+        data["linked_account"] = user_account.id
+        data["account_number"] = user_account.account_number
+
+        serializer = CardApplicationSerializer(data=data, context={'request': request})
+
         if serializer.is_valid():
-            # 2. Save the Application
-            serializer.save()
-            
-            # 3. Fetch Category Name for Response Message (Optional: use try/except in case category_id was missing/invalid)
-            category_name = "Card"
-            if category_id:
-                try:
-                    category = CardCategory.objects.get(id=category_id, is_active=True)
-                    category_name = category.name
-                except CardCategory.DoesNotExist:
-                    # If category is invalid, validation should have failed earlier, 
-                    # but we handle it gracefully here for the message.
-                    pass 
+            serializer.save(linked_account=user_account)
+            return Response({"message": "Card application submitted successfully."}, status=201)
 
-            return Response({"message": f"Application submitted for {category_name}"}, status=status.HTTP_201_CREATED)
-        
-        # 4. Return Serializer Errors
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
+        return Response(serializer.errors, status=400)
 
 # --------------------------------------------------------
 # ADMIN OR SUPERUSER VIEWS ALL CARD APPLICATIONS (List View)
@@ -138,7 +132,7 @@ class CardApplicationListView(APIView):
     """
     GET /api/applications/ → Displays the simplified dashboard list.
     """
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsAuthenticated,IsAdmin]
 
     def get(self, request):
         # 1. Permission Check
@@ -168,12 +162,52 @@ class CardApplicationListView(APIView):
         # 5. Serialization (Uses the CardApplicationSerializer optimized for dashboard)
         serializer = CardApplicationSerializer(applications, many=True)
         return Response(serializer.data, status=status.HTTP_200_OK)
+    
+    
+class CardApplicationDetailView(APIView):
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def get(self, request, application_id):
+        """Admin can view a single card application"""
+        try:
+            application = CardApplication.objects.get(id=application_id)
+        except CardApplication.DoesNotExist:
+            return Response({"error": "Application not found."}, status=404)
+
+        serializer = CardApplicationSerializer(application)
+        return Response(serializer.data, status=200)
+
+    def patch(self, request, application_id):
+        """Admin can approve or reject the application"""
+        try:
+            application = CardApplication.objects.get(id=application_id)
+        except CardApplication.DoesNotExist:
+            return Response({"error": "Application not found."}, status=404)
+
+        status_value = request.data.get("status")
+
+        if status_value not in ["approved", "rejected"]:
+            return Response({
+                "error": "Invalid status. Allowed: approved, rejected"
+            }, status=400)
+
+        application.status = status_value
+        application.save()
+
+        return Response({
+            "message": f"Application {status_value} successfully.",
+            "application_id": application.id,
+            "new_status": application.status
+        }, status=200)
+
+
+    
 class ReplaceCardListView(APIView):
     """
     GET: Displays the simplified dashboard list for replacement actions.
     ACCESS: Admin/Superuser only.
     """
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsAdminOrSubAdmin,IsAuthenticated]
 
     def get(self, request):
         # ⭐️ ADMIN/SUPERUSER CHECK ⭐️
@@ -198,7 +232,7 @@ class ReplaceCardDetailView(APIView):
     """
     GET: Fetches details of a single card for display before admin block/replacement action.
     """
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsAuthenticated,IsAdminOrSubAdmin]
 
     def get(self, request, card_id):
         # ⭐️ ADMIN/SUPERUSER CHECK ⭐️
@@ -226,7 +260,7 @@ class BlockCardRequestView(APIView):
     """
     POST: Submits a request to block a card (temporary or permanent) with a reason.
     """
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsAuthenticated,IsAdminOrSubAdmin]
 
     def post(self, request):
         # ⭐️ ADMIN/SUPERUSER CHECK ⭐️

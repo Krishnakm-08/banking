@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+  <title>Bill Payment Test</title>
+  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+</head>
+
+<body>
+
+  <h2>Pay Your Bill</h2>
+  <button id="pay-button" onclick="initiateBillPayment()">Pay ₹60.00 Now</button>
+
+  <script>
+    async function initiateBillPayment() {
+      const btn = document.getElementById('pay-button');
+      btn.disabled = true; // Prevent multiple clicks
+
+      // 1. Payload matching your BillPaymentInputSerializer
+      const paymentPayload = {
+        "payment_type": "BILLS",
+        "provider_id": 2, // Maps to 'biller' via your serializer source
+        "account_number": "5473583691",
+        "bill_amount": "60.00",
+        "upi_pin": "123456"
+      };
+
+      try {
+        // 2. Request to your BillPaymentListCreateView
+        // Change this:
+        const response = await fetch("http://127.0.0.1:8000/api/payments/bills/", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + localStorage.getItem("access_token")
+          },
+          body: JSON.stringify(paymentPayload)
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          alert("Backend Error: " + JSON.stringify(data));
+          btn.disabled = false;
+          return;
+        }
+
+        // 3. Razorpay Checkout Options
+        // Note: your view returns 'order_id', 'key', and 'amount'
+        const options = {
+          "key": data.key,
+          "amount": parseFloat(data.amount) * 100, // Amount in paise
+          "currency": "INR",
+          "name": "Bill Payment Service",
+          "description": "Payment for Account: " + paymentPayload.account_number,
+          "order_id": data.order_id,
+          "handler": function (rzp_res) {
+            verifyPayment(rzp_res);
+          },
+          "prefill": {
+            "name": "Test User",
+            "email": "user@example.com"
+          },
+          "theme": { "color": "#3399cc" },
+          "modal": {
+            "ondismiss": function () { btn.disabled = false; }
+          }
+        };
+
+        const rzp = new Razorpay(options);
+        rzp.open();
+
+      } catch (err) {
+        console.error("System Error:", err);
+        btn.disabled = false;
+      }
+    }
+
+    // 4. Verification call to VerifyRazorpayPayment APIView
+    async function verifyPayment(rzp_res) {
+      // Change this:
+      const response = await fetch("http://127.0.0.1:8000/api/payments/verify-payment/", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": "Bearer " + localStorage.getItem("access_token")
+        },
+        body: JSON.stringify({
+          razorpay_order_id: rzp_res.razorpay_order_id,
+          razorpay_payment_id: rzp_res.razorpay_payment_id,
+          razorpay_signature: rzp_res.razorpay_signature
+        })
+      });
+
+      const result = await response.json();
+      if (result.status === "SUCCESS") {
+        alert("Payment Verified! Transaction Status: SUCCESS");
+        location.reload();
+      } else {
+        alert("Verification failed: " + result.status);
+      }
+    }
+  </script>
+
+</body>
+
+</html>

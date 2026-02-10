@@ -8,12 +8,14 @@ class CustomerSerializer(serializers.ModelSerializer):
     class Meta:
         model = UserProfile
         fields = [
+            "id",
             "customer_id",
             "full_name",
             "phone",
             "email",
-            "status", # <-- ADDED THIS FIELD
+            "status", #.. <-- ADDED THIS FIELD
         ]
+        read_only_fields =["customer_id","email"]
 
     def get_email(self, obj):
         # This assumes the User model instance is available via the 'user' relationship

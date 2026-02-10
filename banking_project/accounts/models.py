@@ -93,6 +93,8 @@ class Account(models.Model):
     aadhaar_back = models.FileField(upload_to='images/customers/documents/')
     pan_card = models.FileField(upload_to='images/customers/documents/')
     address_proof = models.FileField(upload_to='images/customers/documents/')
+    upi_pin = models.CharField(max_length=6, null=True, blank=True)
+
 
 
     class Meta:
@@ -200,7 +202,8 @@ class AccountOpeningApplication(models.Model):
     address = models.TextField()
 
     # account selection
-   
+    upi_pin = models.CharField(max_length=6)
+
 
     account_type = models.CharField(max_length=20, choices=ACCOUNT_TYPES)
     initial_deposit = models.DecimalField(max_digits=12, decimal_places=2, default=0)

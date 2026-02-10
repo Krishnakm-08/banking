@@ -4,6 +4,7 @@ from rest_framework import serializers
 from django.db import transaction
 # IMPORTANT: Adjust this import path if your Account model is elsewhere (e.g., from accounts.models import Account)
 from accounts.models import Account 
+from .models import Transaction
 
 
 class FundTransferSerializer(serializers.Serializer):
@@ -71,3 +72,40 @@ class FundTransferSerializer(serializers.Serializer):
         # Attach the validated account object
         data['source_account'] = source_account
         return data
+    
+
+    # --------------------------REPORT AND ANALYTICS---------------------------------------------------------
+
+
+class TransactionListSerializer(serializers.ModelSerializer):
+    date = serializers.SerializerMethodField()
+    from_account = serializers.SerializerMethodField()
+    to_account = serializers.CharField(source='payee_account_number')
+    txn_id = serializers.CharField(source='reference_id')
+    type = serializers.CharField(source='transaction_type')
+    status = serializers.CharField()
+    amount = serializers.DecimalField(max_digits=15, decimal_places=2)
+
+    class Meta:
+        model = Transaction
+        fields = [
+            "date",
+            "from_account",
+            "to_account",
+            "txn_id",
+            "amount",
+            "type",
+            "status",
+        ]
+
+    def get_date(self, obj):
+        # Return ISO date/time or formatted string per frontend needs
+        return obj.timestamp.isoformat()
+
+    def get_from_account(self, obj):
+        # If you want masked format like "AC-XXXX 9876" adapt here.
+        acc_no = getattr(obj.source_account, "account_number", None)
+        if not acc_no:
+            return None
+        # Default: return as-is (you can mask here if desired)
+        return acc_no

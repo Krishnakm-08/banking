@@ -9,9 +9,10 @@ MutualFundCreateSerializer,MutualFundSummarySerializer,    SendMobileOTPSerializ
     GovernmentSchemeSerializer, 
     GovernmentInvestmentProfileSerializer, GovernmentInvestmentSummarySerializer,
         GovernmentContributionCreateSerializer,
-    VerifyUPIPaymentSerializer,SendFDOTPSerializer,VerifyFDOTPSerializer,
-    PaymentSummarySerializer,MutualFundEditSerializer,GovernmentInvestmentEditSerializer,FixedDepositEditSerializer,AdminInvestmentSerializer,WalletWithdrawSerializer)
-from authentication.permissions import IsAdmin ,IsUserRole
+    SendFDOTPSerializer,VerifyFDOTPSerializer,
+    PaymentSummarySerializer,MutualFundEditSerializer,GovernmentInvestmentEditSerializer,FixedDepositEditSerializer,
+    AdminInvestmentSerializer,WalletWithdrawSerializer,OTPVerifySerializer)
+from loan.permissions import IsAdmin ,IsUserRole,IsSubAdmin,IsAdminOrSubAdmin
 from .utils import calculate_mutual_fund_maturity,lookup_interest_rate,calc_maturity_for_scheme,generate_transaction_id,calculate_fd_maturity
 from accounts.models import Account  
 from django.utils import timezone
@@ -47,7 +48,7 @@ MODEL_MAP = {
 class PrivateStockCreateView(generics.CreateAPIView):
     queryset = PrivateStock.objects.all()
     serializer_class = PrivateStockSerializer
-    permission_classes = [IsAuthenticated, IsAdmin]
+    permission_classes = [IsAuthenticated,IsAdminOrSubAdmin]
 
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
@@ -56,7 +57,7 @@ class PrivateStockCreateView(generics.CreateAPIView):
 class PrivateStockListView(generics.ListAPIView):
     queryset = PrivateStock.objects.all()
     serializer_class = PrivateStockSerializer
-    permission_classes = [IsAuthenticated, IsAdmin]
+    permission_classes = [IsAuthenticated, IsAdminOrSubAdmin]
 
 
 # -----------------------
@@ -65,7 +66,7 @@ class PrivateStockListView(generics.ListAPIView):
 class GovernmentStockCreateView(generics.CreateAPIView):
     queryset = GovernmentStock.objects.all()
     serializer_class = GovernmentStockSerializer
-    permission_classes = [IsAuthenticated, IsAdmin]
+    permission_classes = [IsAuthenticated, IsAdminOrSubAdmin]
 
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
@@ -74,7 +75,7 @@ class GovernmentStockCreateView(generics.CreateAPIView):
 class GovernmentStockListView(generics.ListAPIView):
     queryset = GovernmentStock.objects.all()
     serializer_class = GovernmentStockSerializer
-    permission_classes = [IsAuthenticated, IsAdmin]
+    permission_classes = [IsAuthenticated, IsAdminOrSubAdmin]
 
 # ______________________________MUTUAL FUND________________________________________
 
@@ -88,16 +89,26 @@ class MutualFundCreateView(generics.CreateAPIView):
     permission_classes = [IsAuthenticated,IsUserRole]
 
     def perform_create(self, serializer):
-        # Calculate maturity
-        data = serializer.validated_data
-        inv_type = data.get("investment_type")
-        amount = data.get("amount")
-        expected_return = data.get("expected_return_percent")
-        duration = data.get("duration_years")
-        frequency = data.get("sip_frequency") or "monthly"
+     user = self.request.user
+     profile = user.userprofile  # get customer_id here if you ever need it
 
-        maturity = calculate_mutual_fund_maturity(inv_type, amount, expected_return, duration, frequency)
-        serializer.save(user=self.request.user, expected_maturity_value=maturity)
+     data = serializer.validated_data
+
+     inv_type = data.get("investment_type")
+     amount = data.get("amount")
+     expected_return = data.get("expected_return_percent")
+     duration = data.get("duration_years")
+     frequency = data.get("sip_frequency") or "monthly"
+
+     maturity = calculate_mutual_fund_maturity(
+        inv_type, amount, expected_return, duration, frequency
+     )
+
+     serializer.save(
+        user=user,
+        expected_maturity_value=maturity
+     )
+
 
 class MutualFundDetailView(generics.RetrieveAPIView):
     """
@@ -117,62 +128,62 @@ class MutualFundDetailView(generics.RetrieveAPIView):
 
 
 
-# class SendOTPView(generics.GenericAPIView):
-#     """
-#     Trigger sending 4-digit OTP to the investment's email and update status -> otp_sent.
-#     """
-#     permission_classes = [IsAuthenticated]
+class SendOTPView(generics.GenericAPIView):
+    """
+    Trigger sending 4-digit OTP to the investment's email and update status -> otp_sent.
+    """
+    permission_classes = [IsAuthenticated]
 
-#     def post(self, request, *args, **kwargs):
-#         investment_id = request.data.get("investment_id")
-#         try:
-#             inv = MutualFundInvestment.objects.get(id=investment_id, user=request.user)
-#         except MutualFundInvestment.DoesNotExist:
-#             return Response({"detail": "Investment not found."}, status=status.HTTP_404_NOT_FOUND)
+    def post(self, request, *args, **kwargs):
+        investment_id = request.data.get("investment_id")
+        try:
+            inv = MutualFundInvestment.objects.get(id=investment_id, user=request.user)
+        except MutualFundInvestment.DoesNotExist:
+            return Response({"detail": "Investment not found."}, status=status.HTTP_404_NOT_FOUND)
 
-#         # generate 4-digit OTP
-#         otp_code = f"{random.randint(1000, 9999)}"
-#         inv.otp = otp_code
-#         inv.otp_created_at = timezone.now()
-#         inv.status = "otp_sent"
-#         inv.save(update_fields=["otp", "otp_created_at", "status"])
+        # generate 4-digit OTP
+        otp_code = f"{random.randint(1000, 9999)}"
+        inv.otp = otp_code
+        inv.otp_created_at = timezone.now()
+        inv.status = "otp_sent"
+        inv.save(update_fields=["otp", "otp_created_at", "status"])
 
-#         # send email
-#         subject = "Your OTP for Mutual Fund Investment"
-#         message = f"Your OTP to confirm the investment (ID: {inv.id}) is: {otp_code}. It expires in 5 minutes."
-#         from_email = settings.DEFAULT_FROM_EMAIL
-#         recipient_list = [inv.email]
+        # send email
+        subject = "Your OTP for Mutual Fund Investment"
+        message = f"Your OTP to confirm the investment (ID: {inv.id}) is: {otp_code}. It expires in 5 minutes."
+        from_email = settings.DEFAULT_FROM_EMAIL
+        recipient_list = [inv.email]
 
-#         send_mail(subject, message, from_email, recipient_list, fail_silently=False)
+        send_mail(subject, message, from_email, recipient_list, fail_silently=False)
 
-#         return Response({"detail": "OTP sent to email."})
+        return Response({"detail": "OTP sent to email."})
 
 
-# class VerifyOTPView(generics.GenericAPIView):
-#     """
-#     Verify OTP posted by frontend. If valid, mark investment as verified.
-#     """
-#     serializer_class = OTPVerifySerializer
-#     permission_classes = [IsAuthenticated]
+class VerifyOTPView(generics.GenericAPIView):
+    """
+    Verify OTP posted by frontend. If valid, mark investment as verified.
+    """
+    serializer_class = OTPVerifySerializer
+    permission_classes = [IsAuthenticated]
 
-#     def post(self, request, *args, **kwargs):
-#         serializer = self.get_serializer(data=request.data)
-#         serializer.is_valid(raise_exception=True)
-#         inv_id = serializer.validated_data["investment_id"]
-#         otp = serializer.validated_data["otp"]
+    def post(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        inv_id = serializer.validated_data["investment_id"]
+        otp = serializer.validated_data["otp"]
 
-#         try:
-#             inv = MutualFundInvestment.objects.get(id=inv_id, user=request.user)
-#         except MutualFundInvestment.DoesNotExist:
-#             return Response({"detail": "Investment not found."}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            inv = MutualFundInvestment.objects.get(id=inv_id, user=request.user)
+        except MutualFundInvestment.DoesNotExist:
+            return Response({"detail": "Investment not found."}, status=status.HTTP_404_NOT_FOUND)
 
-#         if inv.is_otp_valid(otp, expiry_seconds=OTP_EXPIRY_SECONDS):
-#             inv.status = "verified"
-#             # optionally: set selected_account now if frontend passed account id earlier; we leave it as-is
-#             inv.save(update_fields=["status"])
-#             return Response({"detail": "OTP verified. Investment completed."})
-#         else:
-#             return Response({"detail": "Invalid or expired OTP."}, status=status.HTTP_400_BAD_REQUEST)    
+        if inv.is_otp_valid(otp, expiry_seconds=OTP_EXPIRY_SECONDS):
+            inv.status = "verified"
+            # optionally: set selected_account now if frontend passed account id earlier; we leave it as-is
+            inv.save(update_fields=["status"])
+            return Response({"detail": "OTP verified. Investment completed."})
+        else:
+            return Response({"detail": "Invalid or expired OTP."}, status=status.HTTP_400_BAD_REQUEST)    
 
 
 # ---------------------------------------------------
@@ -291,7 +302,7 @@ class DematReviewView(generics.RetrieveAPIView):
         return Response(masked)
     
 class CreateDematAccountView(generics.GenericAPIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated,IsUserRole]
 
     def post(self, request, demat_id):
         try:
@@ -314,7 +325,7 @@ class CreateDematAccountView(generics.GenericAPIView):
 
 class FDCreateView(generics.CreateAPIView):
     serializer_class = FDCreateSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated,IsUserRole]
 
     def perform_create(self, serializer):
         # create FD with pending status
@@ -330,7 +341,7 @@ class FDCreateView(generics.CreateAPIView):
 class FDConfirmView(generics.RetrieveAPIView):
     queryset = FixedDeposit.objects.all()
     serializer_class = FDConfirmSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated,IsUserRole]
     lookup_field = "id"
     def get(self, request, *args, **kwargs):
         fd = self.get_object()
@@ -410,7 +421,7 @@ class FDVerifyOTPView(generics.GenericAPIView):
 class FDPaymentSummaryView(generics.RetrieveAPIView):
     queryset = FixedDeposit.objects.all()
     serializer_class = FDPaymentSummarySerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated,IsUserRole]
     lookup_field = "id"
 
     def get(self, request, *args, **kwargs):
@@ -436,7 +447,7 @@ class GovernmentSchemeDetailView(generics.RetrieveAPIView):
     permission_classes = [IsAuthenticated]
 
 class GovernmentInvestmentProfileCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated,IsUserRole]
 
     def post(self, request):
         serializer = GovernmentInvestmentProfileSerializer(data=request.data, context={"request": request})
@@ -452,7 +463,7 @@ class GovernmentInvestmentProfileCreateView(APIView):
 class GovernmentInvestmentDetailView(generics.RetrieveAPIView):
     queryset = GovernmentInvestment.objects.all()
     serializer_class = GovernmentInvestmentSummarySerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated,IsUserRole]
     lookup_field = "id"
 
     def get(self, request, *args, **kwargs):
@@ -462,37 +473,37 @@ class GovernmentInvestmentDetailView(generics.RetrieveAPIView):
         return super().get(request, *args, **kwargs)
 
 
-# # OTP endpoints
-# class SendGovOTPView(generics.GenericAPIView):
-#     permission_classes = [IsAuthenticated]
+# OTP endpoints
+class SendGovOTPView(generics.GenericAPIView):
+    permission_classes = [IsAuthenticated]
 
-#     def post(self, request, *args, **kwargs):
-#         inv_id = request.data.get("investment_id")
-#         inv = get_object_or_404(GovernmentInvestment, id=inv_id, user=request.user)
-#         otp_code = f"{random.randint(1000, 9999)}"
-#         inv.otp = otp_code
-#         inv.otp_created_at = timezone.now()
-#         inv.status = "otp_sent"
-#         inv.save(update_fields=["otp", "otp_created_at", "status"])
-#         # TODO: integrate SMS provider; for now print/log
-#         print("GOV OTP SENT:", otp_code)
-#         return Response({"detail": "OTP sent to registered mobile number."})
+    def post(self, request, *args, **kwargs):
+        inv_id = request.data.get("investment_id")
+        inv = get_object_or_404(GovernmentInvestment, id=inv_id, user=request.user)
+        otp_code = f"{random.randint(1000, 9999)}"
+        inv.otp = otp_code
+        inv.otp_created_at = timezone.now()
+        inv.status = "otp_sent"
+        inv.save(update_fields=["otp", "otp_created_at", "status"])
+        # TODO: integrate SMS provider; for now print/log
+        print("GOV OTP SENT:", otp_code)
+        return Response({"detail": "OTP sent to registered mobile number."})
 
-# class VerifyGovOTPView(generics.GenericAPIView):
-#     permission_classes = [IsAuthenticated]
+class VerifyGovOTPView(generics.GenericAPIView):
+    permission_classes = [IsAuthenticated]
 
-#     def post(self, request, *args, **kwargs):
-#         inv_id = request.data.get("investment_id")
-#         otp = request.data.get("otp")
-#         inv = get_object_or_404(GovernmentInvestment, id=inv_id, user=request.user)
-#         if inv.is_otp_valid(otp, expiry_seconds=OTP_EXPIRY_SECONDS):
-#             inv.status = "verified"
-#             inv.otp = None
-#             inv.otp_created_at = None
-#             inv.save(update_fields=["status", "otp", "otp_created_at"])
-#             # Optionally: generate scheme-specific account id if needed (PPF account number)
-#             return Response({"detail": "OTP verified. Investment activated."})
-#         return Response({"detail": "Invalid or expired OTP."}, status=status.HTTP_400_BAD_REQUEST)
+    def post(self, request, *args, **kwargs):
+        inv_id = request.data.get("investment_id")
+        otp = request.data.get("otp")
+        inv = get_object_or_404(GovernmentInvestment, id=inv_id, user=request.user)
+        if inv.is_otp_valid(otp, expiry_seconds=OTP_EXPIRY_SECONDS):
+            inv.status = "verified"
+            inv.otp = None
+            inv.otp_created_at = None
+            inv.save(update_fields=["status", "otp", "otp_created_at"])
+            # Optionally: generate scheme-specific account id if needed (PPF account number)
+            return Response({"detail": "OTP verified. Investment activated."})
+        return Response({"detail": "Invalid or expired OTP."}, status=status.HTTP_400_BAD_REQUEST)
 
 
 
@@ -528,76 +539,10 @@ class GovernmentContributionCreateView(APIView):
             "payment_status": inv.payment_status
         }, status=status.HTTP_200_OK)
 
-class VerifyGovUPIView(APIView):
-    permission_classes = [IsAuthenticated]
 
-    def post(self, request, *args, **kwargs):
-        serializer = VerifyUPIPaymentSerializer(data=request.data, context={"request": request})
-        serializer.is_valid(raise_exception=True)
-        inv = serializer.validated_data["investment_id"]
-        upi_pin = serializer.validated_data["upi_pin"]
-
-        # Ownership check
-        if inv.user != request.user:
-            return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
-
-        # investment must be in payment_pending state or verified
-        if inv.payment_status == "paid":
-            return Response({"detail": "Payment already completed."}, status=status.HTTP_400_BAD_REQUEST)
-
-        # Validate UPI PIN length/numeric already done in serializer.
-        # Here: mock acceptance for any 6-digit PIN
-        # If you want a stricter logic, replace this block
-        if not (upi_pin.isdigit() and len(upi_pin) == 6):
-            return Response({"detail": "Invalid UPI PIN."}, status=status.HTTP_400_BAD_REQUEST)
-
-        # Process payment (mock)
-        txn_id = generate_transaction_id()
-        now = timezone.now()
-        payment_amount = inv.contribution_amount or Decimal("0.00")
-
-        inv.transaction_id = txn_id
-        inv.payment_date = now
-        inv.payment_amount = payment_amount
-        inv.payment_status = "paid"
-        # mark investment active
-        inv.status = "active"
-        inv.save(update_fields=[
-            "transaction_id", "payment_date", "payment_amount", "payment_status", "status", "updated_at"
-        ])
-
-        # Update expected maturity fields using your calc utility (if scheme provides defaults)
-        try:
-            scheme_defaults = {
-                "default_interest_rate": inv.scheme.default_interest_rate,
-                "default_maturity_years": inv.scheme.default_maturity_years
-            }
-            calc = calc_maturity_for_scheme(
-                scheme_key=inv.scheme.key,
-                contribution_amount=payment_amount,
-                contribution_freq=inv.contribution_frequency or "yearly",
-                duration_years=inv.duration_years or inv.scheme.default_maturity_years or 0,
-                chosen_interest=inv.chosen_interest_percent,
-                scheme_defaults=scheme_defaults
-            )
-            inv.expected_maturity_value = calc["expected_maturity_value"]
-            inv.expected_total_contribution = calc["total_contribution"]
-            inv.maturity_date = calc["maturity_date"]
-            inv.save(update_fields=["expected_maturity_value", "expected_total_contribution", "maturity_date"])
-        except Exception as e:
-            # don't block payment if calculation fails, but log it
-            print("Maturity calc failed:", str(e))
-
-        return Response({
-            "detail": "Payment successful",
-            "transaction_id": txn_id,
-            "payment_amount": str(payment_amount),
-            "payment_date": now,
-            "status": inv.status
-        }, status=status.HTTP_200_OK)
 
 class GovernmentPaymentSummaryView(generics.RetrieveAPIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated,IsUserRole]
     queryset = GovernmentInvestment.objects.all()
     serializer_class = PaymentSummarySerializer
     lookup_field = "id"
@@ -609,7 +554,7 @@ class GovernmentPaymentSummaryView(generics.RetrieveAPIView):
         return super().get(request, *args, **kwargs)
     
 class AllInvestmentsView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated,IsUserRole]
 
     def get(self, request):
         inv_type = request.GET.get("type", "all")
@@ -660,7 +605,7 @@ class AllInvestmentsView(APIView):
 
  
 class EditInvestmentView(APIView):
- permission_classes = [IsAuthenticated]
+ permission_classes = [IsAuthenticated,IsUserRole]
 
  def patch(self, request, investment_type, investment_id):
     user = request.user
@@ -780,7 +725,7 @@ def mask_acc_no(number):
 
 
 class AdminInvestmentListView(APIView):
-    permission_classes = [IsAuthenticated, IsAdmin]
+    permission_classes = [IsAuthenticated, IsAdminOrSubAdmin]
 
     def get(self, request):
         final_list = []
